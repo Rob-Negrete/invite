@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+.env
+.env.*
+/api/data/guests.json
+/api/data/rsvps.json
+/api/data/auth-failures.jsonl
+/api/data/checkin-events.json

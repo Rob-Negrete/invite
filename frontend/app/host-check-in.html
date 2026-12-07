@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Control de acceso | XV Lorelai</title>
+  <style>
+    :root{color-scheme:dark;--wine:#310815;--panel:#4a1020;--gold:#e5c27b;--cream:#fff8ed;--muted:#e4cfd1;--danger:#ffb6ad}
+    *{box-sizing:border-box}
+    body{min-height:100vh;margin:0;padding:24px;background:linear-gradient(145deg,#22050e,var(--wine));color:var(--cream);font:16px/1.5 system-ui,sans-serif}
+    main{width:min(100%,620px);margin:7vh auto;padding:clamp(22px,6vw,42px);border:1px solid #e5c27b66;background:var(--panel);box-shadow:14px 14px 0 #20050d}
+    h1,h2{color:var(--gold);font-family:Georgia,serif;font-weight:400}
+    h1{margin-top:0;font-size:clamp(27px,6vw,38px)}
+    h2{margin-bottom:8px;font-size:26px}
+    p{color:var(--muted)}
+    label{display:block;margin:20px 0 8px;color:var(--gold);font-weight:650}
+    input,button{width:100%;min-height:48px;padding:12px 14px;border:1px solid #e5c27b88;border-radius:3px;font:inherit}
+    input{background:#260711;color:var(--cream)}
+    button{margin-top:12px;background:var(--gold);color:var(--wine);font-weight:750;cursor:pointer}
+    button:disabled{opacity:.55;cursor:not-allowed}
+    .secondary{background:transparent;color:var(--gold)}
+    .status{min-height:1.5em;color:var(--danger)}
+    .ticket{margin-top:26px;padding-top:20px;border-top:1px solid #e5c27b55}
+    .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0}
+    .stat{padding:14px;background:#300a17;border:1px solid #e5c27b44}
+    .stat strong{display:block;color:var(--gold);font-size:24px}
+    .stat span{font-size:13px;color:var(--muted)}
+    .event-list{padding-left:20px}
+    .event-list li{margin:8px 0;color:var(--muted)}
+    [hidden]{display:none!important}
+    @media(max-width:420px){body{padding:12px}main{margin:3vh auto}.stats{gap:8px}}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Control de acceso</h1>
+    <p>Escanea el pase grupal con la cámara del teléfono. Este panel registra entradas, reingresos y lecturas del QR; no indica cuántas personas siguen dentro.</p>
+    <section id="login-panel">
+      <form id="login-form">
+        <label for="access-code">Código compartido del equipo</label>
+        <input id="access-code" type="password" autocomplete="current-password" required>
+        <button type="submit">Ingresar al control</button>
+      </form>
+    </section>
+    <p id="host-status" class="status" role="status" aria-live="polite"></p>
+    <section id="ticket-panel" class="ticket" hidden>
+      <h2 id="guest-name"></h2>
+      <p id="attendance-status"></p>
+      <div class="stats">
+        <div class="stat"><strong id="checked-in-count">0</strong><span>Personas registradas por primera vez</span></div>
+        <div class="stat"><strong id="authorized-count">0</strong><span>Cupo autorizado</span></div>
+        <div class="stat"><strong id="remaining-count">0</strong><span>Lugares aún no registrados</span></div>
+        <div class="stat"><strong id="scan-count">0</strong><span>Lecturas del QR</span></div>
+        <div class="stat"><strong id="reentry-count">0</strong><span>Personas registradas como reingreso</span></div>
+        <div class="stat"><strong id="relationship">—</strong><span>Relación con la festejada</span></div>
+        <div class="stat"><strong id="table">—</strong><span>Mesa asignada</span></div>
+      </div>
+      <form id="entry-form">
+        <label for="people-count">Personas que ingresan por primera vez</label>
+        <input id="people-count" type="number" min="1" step="1" value="1" required>
+        <button id="entry-button" type="submit">Registrar entrada</button>
+      </form>
+      <button id="reentry-button" class="secondary" type="button" hidden>Registrar reingreso</button>
+      <h2>Actividad reciente</h2>
+      <ul id="event-list" class="event-list"></ul>
+      <button id="logout-button" class="secondary" type="button">Cerrar sesión</button>
+    </section>
+  </main>
+  <script>
+    const ticketFingerprint = new URLSearchParams(window.location.search).get('ticket') || '';
+    const relationshipLabels = new Map([
+      ['FRIEND', 'Amistad'],
+      ['RELATIVES', 'Parientes'],
+      ['FAMILY_FRIEND', 'Amigos de la familia'],
+      ['CORE_FAMILY', 'Núcleo Familiar']
+    ]);
+    const loginPanel = document.getElementById('login-panel');
+    const loginForm = document.getElementById('login-form');
+    const accessCode = document.getElementById('access-code');
+    const ticketPanel = document.getElementById('ticket-panel');
+    const hostStatus = document.getElementById('host-status');
+    const peopleCount = document.getElementById('people-count');
+    const entryButton = document.getElementById('entry-button');
+    const reentryButton = document.getElementById('reentry-button');
+    let currentTicket;
+
+    async function requestJson(path, options = {}) {
+      const response = await fetch(path, options);
+      const result = await response.json();
+      if (!response.ok) {
+        const error = new Error(result.error || 'No se pudo completar la operación.');
+        error.ticket = result.ticket;
+        throw error;
+      }
+      return result;
+    }
+
+    function renderTicket(ticket) {
+      currentTicket = ticket;
+      document.getElementById('guest-name').textContent = ticket.guest;
+      document.getElementById('attendance-status').textContent =
+        ticket.attendance === 'Sí, asistiré' ? 'Asistencia confirmada' : 'La respuesta indica que no asistirá.';
+      document.getElementById('checked-in-count').textContent = ticket.checked_in_count;
+      document.getElementById('authorized-count').textContent = ticket.authorized_count;
+      document.getElementById('remaining-count').textContent = ticket.remaining_count;
+      document.getElementById('scan-count').textContent = ticket.scan_count;
+      document.getElementById('reentry-count').textContent = ticket.reentry_count;
+      document.getElementById('relationship').textContent =
+        relationshipLabels.get(ticket.relationship) ?? 'Sin registrar';
+      document.getElementById('table').textContent = ticket.table ?? 'Sin asignar';
+      peopleCount.max = String(Math.max(ticket.authorized_count, 1));
+      entryButton.disabled = ticket.remaining_count === 0 || ticket.authorized_count === 0;
+      reentryButton.hidden = ticket.checked_in_count === 0;
+
+      const eventList = document.getElementById('event-list');
+      eventList.replaceChildren();
+      for (const event of ticket.recent_events) {
+        const item = document.createElement('li');
+        const description = event.action === 'scan'
+          ? 'QR consultado'
+          : event.action === 'entry'
+            ? `Entrada de ${event.people_count} persona(s)`
+            : `Reingreso de ${event.people_count} persona(s)`;
+        item.textContent = `${new Date(event.occurred_at).toLocaleString('es-MX')} · ${description}`;
+        eventList.appendChild(item);
+      }
+      loginPanel.hidden = true;
+      ticketPanel.hidden = false;
+    }
+
+    async function loadTicket() {
+      if (!/^[a-f0-9]{64}$/.test(ticketFingerprint)) {
+        hostStatus.textContent = 'El QR no contiene un código válido.';
+        return;
+      }
+      const result = await requestJson('/api/host/ticket', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({token_fingerprint: ticketFingerprint})
+      });
+      renderTicket(result.ticket);
+      hostStatus.textContent = '';
+    }
+
+    async function registerAccess(action) {
+      if (!currentTicket) return;
+      const count = Number(peopleCount.value);
+      const result = await requestJson('/api/host/check-in', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          token_fingerprint: ticketFingerprint,
+          action,
+          people_count: count
+        })
+      });
+      renderTicket(result.ticket);
+      hostStatus.textContent = action === 'entry'
+        ? `Entrada registrada para ${count} persona(s).`
+        : `Reingreso registrado para ${count} persona(s).`;
+    }
+
+    loginForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const button = loginForm.querySelector('button');
+      button.disabled = true;
+      hostStatus.textContent = '';
+      try {
+        await requestJson('/api/host/login', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({code: accessCode.value})
+        });
+        accessCode.value = '';
+        await loadTicket();
+      } catch (error) {
+        hostStatus.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    document.getElementById('entry-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      entryButton.disabled = true;
+      hostStatus.textContent = '';
+      try {
+        await registerAccess('entry');
+      } catch (error) {
+        if (error.ticket) renderTicket(error.ticket);
+        hostStatus.textContent = error.message;
+      } finally {
+        entryButton.disabled = currentTicket?.remaining_count === 0;
+      }
+    });
+
+    reentryButton.addEventListener('click', async () => {
+      if (!window.confirm('Confirma que estas personas ya habían ingresado y regresan al evento.')) return;
+      reentryButton.disabled = true;
+      hostStatus.textContent = '';
+      try {
+        await registerAccess('reentry');
+      } catch (error) {
+        if (error.ticket) renderTicket(error.ticket);
+        hostStatus.textContent = error.message;
+      } finally {
+        reentryButton.disabled = false;
+      }
+    });
+
+    document.getElementById('logout-button').addEventListener('click', async () => {
+      await requestJson('/api/host/logout', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: '{}'
+      });
+      window.location.reload();
+    });
+
+    (async () => {
+      if (!/^[a-f0-9]{64}$/.test(ticketFingerprint)) {
+        hostStatus.textContent = 'El QR no contiene un código válido.';
+        loginForm.hidden = true;
+        return;
+      }
+      try {
+        const session = await requestJson('/api/host/session');
+        if (session.authenticated) await loadTicket();
+      } catch (error) {
+        hostStatus.textContent = error.message;
+      }
+    })();
+  </script>
+</body>
+</html>

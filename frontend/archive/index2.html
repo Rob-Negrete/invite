@@ -1,0 +1,1535 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mis XV Años · Lorelai</title>
+
+  <!-- Metadatos Open Graph para vista previa en WhatsApp -->
+  <meta property="og:title" content="Mis XV Años · Lorelai" />
+  <meta property="og:description" content="Invitación privada · Una noche para recordar." />
+  <meta property="og:image" content="./assets/og-preview.jpg" />
+  <meta property="og:type" content="website" />
+
+  <!-- Tipografías editoriales -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Librería ligera para generar códigos QR en Canvas -->
+  <script src="https://cdn.jsdelivr.net/npm/qrious@4.0.2/dist/qrious.min.js"></script>
+
+  <style>
+    :root {
+      --bg-dark: #280710;
+      --bg-wine: #47101E;
+      --bg-card: #350A15;
+      --gold: #E6C78A;
+      --gold-soft: rgba(230, 199, 138, 0.28);
+      --text-cream: #F7EFEA;
+      --text-muted: #D8BEC2;
+      --font-serif: 'Cormorant Garamond', Georgia, serif;
+      --font-sans: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: #180409;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      color: var(--text-cream);
+      background-color: var(--bg-dark);
+      max-width: 480px;
+      margin: 0 auto;
+      min-height: 100vh;
+      box-shadow: 0 0 60px rgba(0, 0, 0, 0.75);
+      overflow-x: hidden;
+      line-height: 1.65;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* Barra superior flotante */
+    .topbar {
+      position: fixed;
+      top: 0;
+      width: 100%;
+      max-width: 480px;
+      z-index: 50;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 20px;
+      background: linear-gradient(to bottom, rgba(40, 7, 16, 0.9), transparent);
+      backdrop-filter: blur(4px);
+    }
+
+    .monogram {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 1.85rem;
+      font-weight: 600;
+      color: var(--gold);
+      text-decoration: none;
+      line-height: 1;
+    }
+
+    .btn-save-date {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(40, 7, 16, 0.78);
+      border: 1px solid var(--gold-soft);
+      color: var(--gold);
+      font-family: var(--font-sans);
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      padding: 7px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+
+    .btn-save-date:hover {
+      background: var(--gold);
+      color: var(--bg-dark);
+    }
+
+    /* Secciones generales */
+    section {
+      padding: 64px 28px;
+      text-align: center;
+      position: relative;
+    }
+
+    .sec-dark { background-color: var(--bg-dark); }
+    .sec-wine { background-color: var(--bg-wine); }
+
+    .overline {
+      display: block;
+      font-size: 0.68rem;
+      font-weight: 500;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 12px;
+    }
+
+    h2 {
+      font-family: var(--font-serif);
+      font-size: 2.15rem;
+      font-weight: 600;
+      line-height: 1.15;
+      color: var(--text-cream);
+      margin-bottom: 18px;
+    }
+
+    h2 em {
+      font-style: italic;
+      font-weight: 400;
+      color: var(--gold);
+    }
+
+    .body-copy {
+      font-size: 0.88rem;
+      font-weight: 300;
+      color: var(--text-muted);
+      max-width: 360px;
+      margin: 0 auto;
+    }
+
+    /* 1. HERO */
+    .hero {
+      min-height: 94vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 105px 24px 52px;
+      background:
+        linear-gradient(to bottom, rgba(40, 7, 16, 0.35) 0%, rgba(40, 7, 16, 0.76) 55%, var(--bg-dark) 100%),
+        radial-gradient(circle at 50% 25%, #6e1c33 0%, #280710 75%);
+      overflow: hidden;
+    }
+
+    .hero-bg-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top center;
+      opacity: 0.56;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .lanterns-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .lantern {
+      position: absolute;
+      width: 6px;
+      height: 9px;
+      border-radius: 3px;
+      background: radial-gradient(circle, #fff3c4 10%, #f5b041 65%, transparent 100%);
+      box-shadow: 0 0 12px 3px rgba(245, 176, 65, 0.55);
+      animation: floatUp linear infinite;
+      opacity: 0;
+    }
+
+    @keyframes floatUp {
+      0% { transform: translateY(30px) scale(0.85); opacity: 0; }
+      20% { opacity: 0.85; }
+      80% { opacity: 0.7; }
+      100% { transform: translateY(-280px) scale(1.1); opacity: 0; }
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 2;
+    }
+
+    .hero-verse {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 1.15rem;
+      color: var(--text-cream);
+      margin-bottom: 10px;
+    }
+
+    .hero-subverse {
+      font-size: 0.76rem;
+      font-weight: 300;
+      color: var(--text-muted);
+      max-width: 310px;
+      margin: 0 auto 24px;
+    }
+
+    .hero-subtitle {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 1.45rem;
+      color: var(--gold);
+      margin-bottom: 2px;
+    }
+
+    .hero-title {
+      font-family: var(--font-serif);
+      font-size: 3.6rem;
+      font-weight: 600;
+      line-height: 1;
+      letter-spacing: 0.02em;
+      color: var(--text-cream);
+      margin-bottom: 12px;
+    }
+
+    .ornament {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin: 14px auto;
+      color: var(--gold);
+    }
+
+    .ornament::before,
+    .ornament::after {
+      content: "";
+      height: 1px;
+      width: 44px;
+      background: var(--gold-soft);
+    }
+
+    /* Panel de seguridad / Candado PIN en portada */
+    .security-card {
+      margin: 14px auto 16px;
+      padding: 20px 18px;
+      background: rgba(53, 10, 21, 0.92);
+      border: 1px solid var(--gold-soft);
+      border-radius: 10px;
+      backdrop-filter: blur(8px);
+      max-width: 360px;
+    }
+
+    .lock-icon {
+      width: 24px;
+      height: 24px;
+      stroke: var(--gold);
+      margin-bottom: 8px;
+    }
+
+    .security-title {
+      font-family: var(--font-serif);
+      font-size: 1.35rem;
+      font-weight: 600;
+      color: var(--text-cream);
+      margin-bottom: 6px;
+    }
+
+    .security-desc {
+      font-size: 0.78rem;
+      font-weight: 300;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+    }
+
+    .pin-form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .pin-input {
+      width: 100%;
+      padding: 12px;
+      background: var(--bg-dark);
+      border: 1px solid var(--gold-soft);
+      border-radius: 6px;
+      color: var(--gold);
+      font-family: var(--font-sans);
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: 0.45em;
+      text-align: center;
+      outline: none;
+    }
+
+    .pin-input:focus {
+      border-color: var(--gold);
+    }
+
+    .pin-error {
+      font-size: 0.75rem;
+      color: #f5b7b1;
+      margin-top: 4px;
+    }
+
+    /* Tarjeta del invitado desbloqueado */
+    .guest-badge {
+      display: inline-block;
+      margin: 10px auto 16px;
+      padding: 12px 20px;
+      background: rgba(53, 10, 21, 0.88);
+      border: 1px solid var(--gold-soft);
+      border-radius: 8px;
+      backdrop-filter: blur(6px);
+    }
+
+    .guest-badge-label {
+      display: block;
+      font-size: 0.65rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+
+    .guest-badge-name {
+      display: block;
+      font-family: var(--font-serif);
+      font-size: 1.5rem;
+      font-weight: 600;
+      color: var(--text-cream);
+      margin-top: 2px;
+    }
+
+    .guest-badge-passes {
+      display: inline-block;
+      margin-top: 4px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .btn-outline-gold {
+      display: inline-block;
+      margin-top: 12px;
+      padding: 13px 28px;
+      border: 1px solid var(--gold);
+      color: var(--gold);
+      background: transparent;
+      text-decoration: none;
+      font-family: var(--font-sans);
+      font-size: 0.74rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+
+    .btn-outline-gold:hover {
+      background: var(--gold);
+      color: var(--bg-dark);
+    }
+
+    .btn-solid-gold {
+      width: 100%;
+      padding: 13px 18px;
+      background: var(--gold);
+      color: var(--bg-dark);
+      border: none;
+      border-radius: 6px;
+      font-family: var(--font-sans);
+      font-size: 0.76rem;
+      font-weight: 600;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: opacity 0.2s ease;
+    }
+
+    .btn-solid-gold:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .scroll-hint {
+      display: block;
+      margin-top: 18px;
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      opacity: 0.75;
+    }
+
+    /* Bloque de aviso cuando secciones sensibles están bloqueadas */
+    .locked-placeholder {
+      margin-top: 22px;
+      padding: 24px 18px;
+      background: rgba(40, 7, 16, 0.6);
+      border: 1px dashed var(--gold-soft);
+      border-radius: 10px;
+    }
+
+    .locked-placeholder p {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+
+    /* 3. EL GRAN DÍA */
+    .event-list {
+      margin-top: 28px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .event-item {
+      padding: 22px 12px;
+      border-bottom: 1px solid var(--gold-soft);
+    }
+
+    .event-item:last-child {
+      border-bottom: none;
+    }
+
+    .event-icon {
+      width: 24px;
+      height: 24px;
+      stroke: var(--gold);
+      margin-bottom: 8px;
+    }
+
+    .event-item h3 {
+      font-family: var(--font-serif);
+      font-size: 1.35rem;
+      font-weight: 600;
+      color: var(--text-cream);
+    }
+
+    .event-item p {
+      font-size: 0.88rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* 4. VIDEO / ADELANTO */
+    .video-note {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 0.95rem;
+      color: var(--gold);
+      margin: 16px 0 18px;
+    }
+
+    .media-frame {
+      border: 1px solid var(--gold-soft);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #170409;
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .media-frame video {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+    }
+
+    /* 5. MAPA */
+    .map-frame {
+      margin-top: 24px;
+      border: 1px solid var(--gold-soft);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #22060e;
+    }
+
+    .map-frame iframe {
+      display: block;
+      width: 100%;
+      height: 230px;
+      border: 0;
+    }
+
+    .map-caption {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      margin-top: 12px;
+    }
+
+    /* 6. MESA DE REGALOS */
+    .gift-cards {
+      margin-top: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      text-align: left;
+    }
+
+    .gift-card {
+      background: var(--bg-card);
+      border: 1px solid var(--gold-soft);
+      border-radius: 8px;
+      padding: 20px;
+    }
+
+    .gift-card-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .gift-card svg {
+      width: 20px;
+      height: 20px;
+      stroke: var(--gold);
+      flex-shrink: 0;
+    }
+
+    .gift-card h3 {
+      font-family: var(--font-serif);
+      font-size: 1.3rem;
+      font-weight: 600;
+      color: var(--text-cream);
+    }
+
+    .gift-card p {
+      font-size: 0.82rem;
+      font-weight: 300;
+      color: var(--text-muted);
+    }
+
+    /* 7. FORMULARIO RSVP Y TARJETA QR VIP */
+    .rsvp-box {
+      margin-top: 26px;
+      background: var(--bg-card);
+      border: 1px solid var(--gold-soft);
+      border-radius: 10px;
+      padding: 24px 20px;
+      text-align: left;
+    }
+
+    .rsvp-guest-summary {
+      padding-bottom: 16px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid var(--gold-soft);
+      text-align: center;
+    }
+
+    .rsvp-guest-summary strong {
+      display: block;
+      font-family: var(--font-serif);
+      font-size: 1.45rem;
+      color: var(--gold);
+    }
+
+    .rsvp-guest-summary span {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .form-label {
+      display: block;
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: var(--text-cream);
+      margin-bottom: 10px;
+    }
+
+    .radio-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .radio-pill {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 11px 10px;
+      border: 1px solid var(--gold-soft);
+      border-radius: 6px;
+      font-size: 0.78rem;
+      color: var(--text-cream);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .radio-pill input {
+      accent-color: var(--gold);
+    }
+
+    .radio-pill:has(input:checked) {
+      border-color: var(--gold);
+      background: rgba(230, 199, 138, 0.14);
+      color: var(--gold);
+      font-weight: 500;
+    }
+
+    .form-group {
+      margin-bottom: 20px;
+    }
+
+    select {
+      width: 100%;
+      padding: 12px 14px;
+      background: var(--bg-dark);
+      border: 1px solid var(--gold-soft);
+      border-radius: 6px;
+      color: var(--text-cream);
+      font-family: var(--font-sans);
+      font-size: 0.84rem;
+      outline: none;
+    }
+
+    select:focus {
+      border-color: var(--gold);
+    }
+
+    .rsvp-feedback {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      text-align: center;
+    }
+
+    .rsvp-feedback.error {
+      background: rgba(220, 53, 69, 0.2);
+      border: 1px solid #f1948a;
+      color: #fadbd8;
+    }
+
+    /* Tarjeta VIP QR generada */
+    .vip-pass-container {
+      text-align: center;
+    }
+
+    .vip-pass-preview {
+      width: 100%;
+      max-width: 300px;
+      border-radius: 10px;
+      border: 1px solid var(--gold);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+      margin: 0 auto 16px;
+      display: block;
+    }
+
+    .vip-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .btn-whatsapp {
+      width: 100%;
+      padding: 13px 16px;
+      background: #1f7a4c;
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 6px;
+      font-family: var(--font-sans);
+      font-size: 0.76rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .vip-note {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-top: 12px;
+    }
+
+    /* 8. FOOTER */
+    footer {
+      padding: 58px 28px 70px;
+      text-align: center;
+      background: var(--bg-dark);
+    }
+
+    .footer-title {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 2.1rem;
+      color: var(--text-cream);
+      margin-bottom: 6px;
+    }
+
+    .footer-sub {
+      font-size: 0.82rem;
+      font-weight: 300;
+      color: var(--text-muted);
+      margin-bottom: 24px;
+    }
+
+    .footer-sign {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 1.75rem;
+      color: var(--gold);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Barra superior -->
+  <header class="topbar">
+    <a href="#inicio" class="monogram">L</a>
+    <button type="button" class="btn-save-date hidden" id="btn-ics">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+        <line x1="16" y1="2" x2="16" y2="6"></line>
+        <line x1="8" y1="2" x2="8" y2="6"></line>
+        <line x1="3" y1="10" x2="21" y2="10"></line>
+      </svg>
+      Guardar fecha
+    </button>
+  </header>
+
+  <!-- 1. PORTADA / HERO -->
+  <section id="inicio" class="hero">
+    <img src="./assets/hero-lorelai.png" alt="Ilustración XV Años Lorelai" class="hero-bg-img" onerror="this.style.display='none'" />
+    <div class="lanterns-layer" id="lanterns"></div>
+
+    <div class="hero-content">
+      <p class="hero-verse">“Flotaban las linternas, cálidas, conmigo por acompañante.”</p>
+      <p class="hero-subverse">Las luces de las linternas me llaman. Me muestran el camino y me invitan a vivir un nuevo comienzo.</p>
+
+      <span class="overline">Una noche para recordar</span>
+      <p class="hero-subtitle">Mis quince años</p>
+      <h1 class="hero-title">Lorelai</h1>
+
+      <div class="ornament">✦</div>
+
+      <!-- ESTADO A: Cargando / Verificando token -->
+      <div class="security-card" id="state-loading">
+        <p class="security-desc" style="margin-bottom: 0;">Verificando enlace de invitación...</p>
+      </div>
+
+      <!-- ESTADO B: Acceso denegado (Sin token o token inválido) -->
+      <div class="security-card hidden" id="state-denied">
+        <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke-width="1.8">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+        <h3 class="security-title">Invitación Privada</h3>
+        <p class="security-desc" id="denied-message">
+          Este evento es exclusivamente con pase personal. Por favor abre el enlace directo que te enviamos por WhatsApp.
+        </p>
+      </div>
+
+      <!-- ESTADO C: Candado de 4 dígitos del teléfono -->
+      <div class="security-card hidden" id="state-pin">
+        <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke-width="1.8">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+        <span class="guest-badge-label">Invitación reservada para</span>
+        <h3 class="security-title" id="pin-guest-hint">Invitado Especial</h3>
+        <p class="security-desc">
+          Por seguridad, ingresa los <strong>últimos 4 dígitos</strong> de tu número celular para desbloquear la ubicación y tu pase.
+        </p>
+        <form class="pin-form" id="pin-form">
+          <input
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]{4}"
+            maxlength="4"
+            autocomplete="off"
+            class="pin-input"
+            id="pin-input"
+            placeholder="••••"
+            required
+          />
+          <button type="submit" class="btn-solid-gold" id="btn-unlock">Desbloquear invitación</button>
+          <p class="pin-error hidden" id="pin-error"></p>
+        </form>
+      </div>
+
+      <!-- ESTADO D: Invitación desbloqueada -->
+      <div class="hidden" id="state-unlocked">
+        <div class="guest-badge">
+          <span class="guest-badge-label">Invitación especial para</span>
+          <strong class="guest-badge-name" id="hero-guest-name"></strong>
+          <span class="guest-badge-passes" id="hero-guest-passes"></span>
+        </div>
+
+        <p class="body-copy">Un sueño comienza, y quiero compartirlo contigo.</p>
+        <a href="#confirmar" class="btn-outline-gold" id="hero-cta-btn">Confirmar asistencia ↓</a>
+        <span class="scroll-hint">Desliza para conocer los detalles</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. MENSAJE DE BIENVENIDA -->
+  <section class="sec-dark">
+    <span class="overline">Con todo mi cariño</span>
+    <h2>Hay momentos que brillan <em>para siempre</em></h2>
+    <p class="body-copy">
+      Después de tantos sueños y emociones, llega un día muy especial para mí. Me haría inmensamente feliz que formaras parte de esta celebración y compartir contigo una noche llena de alegría, música y recuerdos inolvidables.
+    </p>
+  </section>
+
+  <!-- 3. FECHA, HORA Y LUGAR (Protegido hasta desbloquear) -->
+  <section class="sec-wine">
+    <span class="overline">Guarda la fecha</span>
+    <h2>El gran <em>día</em></h2>
+
+    <div class="locked-placeholder" id="event-locked-box">
+      <p>La fecha exacta, horario y sede están protegidos. Desbloquea tu invitación en la parte superior para visualizarlos.</p>
+      <a href="#inicio" class="btn-outline-gold">Ir a desbloquear ↑</a>
+    </div>
+
+    <div class="event-list hidden" id="event-unlocked-box">
+      <div class="event-item">
+        <svg class="event-icon" viewBox="0 0 24 24" fill="none" stroke-width="1.6">
+          <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+          <line x1="16" y1="2" x2="16" y2="6"></line>
+          <line x1="8" y1="2" x2="8" y2="6"></line>
+          <line x1="3" y1="10" x2="21" y2="10"></line>
+        </svg>
+        <h3>Fecha</h3>
+        <p id="event-date-text"></p>
+      </div>
+
+      <div class="event-item">
+        <svg class="event-icon" viewBox="0 0 24 24" fill="none" stroke-width="1.6">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polyline points="12 6 12 12 16 14"></polyline>
+        </svg>
+        <h3>Hora</h3>
+        <p id="event-time-text"></p>
+      </div>
+
+      <div class="event-item">
+        <svg class="event-icon" viewBox="0 0 24 24" fill="none" stroke-width="1.6">
+          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+          <circle cx="12" cy="10" r="3"></circle>
+        </svg>
+        <h3>Lugar</h3>
+        <p id="event-venue-text"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. ADELANTO / VIDEO -->
+  <section class="sec-dark">
+    <span class="overline">Un pequeño adelanto</span>
+    <h2>Deja que la <em>magia</em> florezca</h2>
+    <p class="body-copy">
+      Cada gran historia comienza con una chispa, y este momento tiene la suya. Te comparto un breve adelanto de lo que estamos preparando con tanta ilusión para esta noche mágica.
+    </p>
+    <p class="video-note">Activa el sonido y disfruta este pequeño vistazo antes del gran día.</p>
+
+    <div class="media-frame">
+      <video controls playsinline poster="./assets/hero-lorelai.png">
+        <source src="./assets/adelanto.mp4" type="video/mp4" />
+        Tu navegador no soporta la reproducción de video.
+      </video>
+    </div>
+  </section>
+
+  <!-- 5. UBICACIÓN (Oculta hasta desbloquear) -->
+  <section class="sec-wine">
+    <span class="overline">Nos encontraremos aquí</span>
+    <h2>El lugar de la <em>celebración</em></h2>
+
+    <div class="locked-placeholder" id="map-locked-box">
+      <p>Por privacidad de nuestros invitados, el mapa y la ruta GPS se habilitan únicamente tras validar tu código personal.</p>
+      <a href="#inicio" class="btn-outline-gold">Ir a desbloquear ↑</a>
+    </div>
+
+    <div class="hidden" id="map-unlocked-box">
+      <p class="body-copy" id="venue-address-copy"></p>
+      <div class="map-frame" id="map-container"></div>
+      <p class="map-caption">Toca el botón para abrir la ruta directa en tu app de mapas.</p>
+      <a href="#" target="_blank" rel="noopener" class="btn-outline-gold" id="gmaps-link" style="margin-top: 14px;">
+        Abrir en Google Maps
+      </a>
+    </div>
+  </section>
+
+  <!-- 6. MESA DE REGALOS -->
+  <section class="sec-dark">
+    <span class="overline">El mejor regalo es tu compañía</span>
+    <h2>Si deseas tener un <em>detalle</em></h2>
+    <p class="body-copy">
+      Tu presencia será siempre lo más importante. Si además deseas tener un detalle conmigo, aquí tienes algunas ideas pensadas con cariño.
+    </p>
+
+    <div class="gift-cards">
+      <div class="gift-card">
+        <div class="gift-card-header">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.6">
+            <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"></path>
+          </svg>
+          <h3>Experiencias</h3>
+        </div>
+        <p>Momentos para disfrutar, aprender y crear recuerdos inolvidables.</p>
+      </div>
+
+      <div class="gift-card">
+        <div class="gift-card-header">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.6">
+            <rect x="2" y="5" width="20" height="14" rx="2"></rect>
+            <line x1="2" y1="10" x2="22" y2="10"></line>
+          </svg>
+          <h3>Algo personal</h3>
+        </div>
+        <p>Una opción práctica y con mucho estilo, con tarjeta de regalo o detalle especial.</p>
+      </div>
+
+      <div class="gift-card">
+        <div class="gift-card-header">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.6">
+            <polyline points="20 12 20 22 4 22 4 12"></polyline>
+            <rect x="2" y="7" width="20" height="5"></rect>
+            <line x1="12" y1="22" x2="12" y2="7"></line>
+            <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path>
+            <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path>
+          </svg>
+          <h3>Una sorpresa</h3>
+        </div>
+        <p>Confío en tu inspiración. Lo que nazca de tu corazón será bien recibido.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. CONFIRMACIÓN DE ASISTENCIA / PASE VIP QR -->
+  <section id="confirmar" class="sec-wine">
+    <span class="overline">Tu respuesta es muy especial</span>
+    <h2 id="rsvp-section-title">Confirma tu <em>asistencia</em></h2>
+
+    <div class="locked-placeholder" id="rsvp-locked-box">
+      <p>Desbloquea tu invitación arriba para confirmar tu asistencia y generar tu pase QR de acceso.</p>
+      <a href="#inicio" class="btn-outline-gold">Ir a desbloquear ↑</a>
+    </div>
+
+    <div class="rsvp-box hidden" id="rsvp-unlocked-box">
+      <div class="rsvp-guest-summary">
+        <strong id="rsvp-guest-name"></strong>
+        <span id="rsvp-guest-quota"></span>
+      </div>
+
+      <!-- Formulario activo (solo visible si aún no confirma) -->
+      <form id="rsvp-form">
+        <label class="form-label">¿Podrás asistir?</label>
+        <div class="radio-grid">
+          <label class="radio-pill">
+            <input type="radio" name="asiste" value="Sí" checked />
+            <span>Sí, asistiré</span>
+          </label>
+          <label class="radio-pill">
+            <input type="radio" name="asiste" value="No" />
+            <span>No podré asistir</span>
+          </label>
+        </div>
+
+        <div class="form-group" id="companions-group">
+          <label class="form-label" for="companions-select">¿Cuántas personas te acompañarán?</label>
+          <select id="companions-select"></select>
+        </div>
+
+        <button type="submit" class="btn-solid-gold" id="submit-btn">Confirmar y generar pase</button>
+        <div class="rsvp-feedback error hidden" id="rsvp-feedback"></div>
+      </form>
+
+      <!-- Vista bloqueada tras confirmar: Pase VIP QR -->
+      <div class="vip-pass-container hidden" id="vip-pass-view">
+        <img id="vip-pass-img" class="vip-pass-preview" alt="Pase VIP de acceso con código QR" />
+
+        <div class="vip-actions">
+          <button type="button" class="btn-solid-gold" id="btn-download-pass">
+            Guardar pase en mi teléfono (PNG)
+          </button>
+          <button type="button" class="btn-whatsapp" id="btn-share-whatsapp">
+            Enviar pase por WhatsApp
+          </button>
+        </div>
+        <p class="vip-note">
+          Presenta este código QR en la recepción el día del evento. Si pierdes la imagen, vuelve a abrir tu enlace personal para recuperarla.
+        </p>
+      </div>
+
+      <!-- Vista bloqueada si respondió "No podré asistir" -->
+      <div class="vip-pass-container hidden" id="declined-view">
+        <p class="body-copy" style="margin-bottom: 10px;">
+          Hemos registrado que no podrás acompañarnos en esta ocasión. ¡Muchas gracias por avisarnos con anticipación!
+        </p>
+        <p class="vip-note">Este pase ha quedado cerrado.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8. CIERRE -->
+  <footer>
+    <div class="ornament">✦</div>
+    <h2 class="footer-title">¿Celebramos juntos?</h2>
+    <p class="footer-sub">Tu presencia hará este día aún más inolvidable.</p>
+    <p class="footer-sign">Con cariño, Lorelai</p>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // CONFIGURACIÓN DEL EVENTO Y BACKEND
+    // =========================================================================
+    const CONFIG = {
+      // 1. Pega aquí la URL de tu Google Apps Script implementado como Web App
+      appsScriptUrl: "PEGA_AQUI_TU_URL_DE_APPS_SCRIPT",
+
+      // 2. Datos reales del evento (solo se inyectan tras desbloquear el PIN)
+      event: {
+        title: "XV Años de Lorelai",
+        dateDisplay: "Sábado 15 de Mayo, 2027",
+        timeDisplay: "7:00 PM · Recepción",
+        venueName: "Salón Jardín Las Linternas",
+        venueAddress: "Morelia, Michoacán · Consulta la ruta exacta en el mapa",
+        lat: 19.7028,
+        lng: -101.1924,
+        // Formato YYYYMMDDTHHMMSS para el calendario (.ics)
+        icsStart: "20270515T190000",
+        icsEnd: "20270516T010000"
+      }
+    };
+
+    const state = {
+      token: "",
+      pin: "",
+      guest: null,
+      passBlob: null,
+      passDataUrl: ""
+    };
+
+    // 1. Linternas flotantes en portada
+    (function createLanterns() {
+      const container = document.getElementById("lanterns");
+      for (let i = 0; i < 16; i++) {
+        const el = document.createElement("span");
+        el.className = "lantern";
+        el.style.left = `${Math.random() * 94 + 3}%`;
+        el.style.bottom = `${Math.random() * 35}%`;
+        el.style.animationDuration = `${7 + Math.random() * 8}s`;
+        el.style.animationDelay = `${Math.random() * 6}s`;
+        container.appendChild(el);
+      }
+    })();
+
+    // Helper para saber si ya conectaste Apps Script o estás en prueba local (?t=demo)
+    function isLocalDemoMode() {
+      return !CONFIG.appsScriptUrl || CONFIG.appsScriptUrl.includes("PEGA_AQUI");
+    }
+
+    // 2. Flujo inicial: verificar token en URL
+    async function initSecurityGate() {
+      const params = new URLSearchParams(window.location.search);
+      state.token = (params.get("t") || "").trim();
+
+      if (!state.token) {
+        showHeroState("state-denied");
+        return;
+      }
+
+      // Modo prueba local si aún no pegas la URL de Apps Script (usa ?t=demo y PIN 1234)
+      if (isLocalDemoMode()) {
+        if (state.token === "demo") {
+          document.getElementById("pin-guest-hint").textContent = "Familia Hernández (Modo Demo · PIN: 1234)";
+          showHeroState("state-pin");
+        } else {
+          document.getElementById("denied-message").textContent = "Token no válido. En modo local prueba con ?t=demo (PIN 1234).";
+          showHeroState("state-denied");
+        }
+        return;
+      }
+
+      // Si ya había desbloqueado en esta misma sesión, revalidamos directo
+      const cachedPin = sessionStorage.getItem(`pin_${state.token}`);
+      if (cachedPin) {
+        await verifyPinAndUnlock(cachedPin, true);
+        return;
+      }
+
+      try {
+        const url = `${CONFIG.appsScriptUrl}?t=${encodeURIComponent(state.token)}`;
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (!data.ok) {
+          document.getElementById("denied-message").textContent = data.error || "Invitación no válida.";
+          showHeroState("state-denied");
+          return;
+        }
+
+        if (!data.requiresPin) {
+          await verifyPinAndUnlock("", false);
+          return;
+        }
+
+        document.getElementById("pin-guest-hint").textContent = data.nombreHint || "Invitado Especial";
+        showHeroState("state-pin");
+      } catch (err) {
+        document.getElementById("denied-message").textContent = "No pudimos verificar tu enlace. Revisa tu conexión e intenta de nuevo.";
+        showHeroState("state-denied");
+      }
+    }
+
+    function showHeroState(activeId) {
+      ["state-loading", "state-denied", "state-pin", "state-unlocked"].forEach((id) => {
+        document.getElementById(id).classList.toggle("hidden", id !== activeId);
+      });
+    }
+
+    // 3. Envío del formulario de 4 dígitos
+    document.getElementById("pin-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pinValue = document.getElementById("pin-input").value.trim();
+      if (!/^\d{4}$/.test(pinValue)) {
+        showPinError("Ingresa exactamente 4 dígitos numéricos.");
+        return;
+      }
+      await verifyPinAndUnlock(pinValue, false);
+    });
+
+    function showPinError(msg) {
+      const errEl = document.getElementById("pin-error");
+      errEl.textContent = msg;
+      errEl.classList.remove("hidden");
+    }
+
+    async function verifyPinAndUnlock(pin, isSilentRetry) {
+      const btn = document.getElementById("btn-unlock");
+      btn.disabled = true;
+      btn.textContent = "Verificando...";
+      document.getElementById("pin-error").classList.add("hidden");
+
+      // Simulación local si aún no se configura Apps Script
+      if (isLocalDemoMode()) {
+        if (pin !== "1234") {
+          btn.disabled = false;
+          btn.textContent = "Desbloquear invitación";
+          showPinError("PIN incorrecto. En modo demo usa 1234.");
+          return;
+        }
+        const savedDemo = localStorage.getItem("demo_rsvp_state");
+        const parsedDemo = savedDemo ? JSON.parse(savedDemo) : null;
+        state.pin = pin;
+        unlockFullInvitation({
+          token: "demo",
+          nombre: "Familia Hernández",
+          pases: 4,
+          bloqueado: Boolean(parsedDemo),
+          asistencia: parsedDemo ? parsedDemo.asiste : "",
+          totalPersonas: parsedDemo ? parsedDemo.totalPersonas : 0
+        });
+        return;
+      }
+
+      try {
+        const url = `${CONFIG.appsScriptUrl}?t=${encodeURIComponent(state.token)}&pin=${encodeURIComponent(pin)}`;
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (!data.ok || !data.unlocked) {
+          sessionStorage.removeItem(`pin_${state.token}`);
+          if (isSilentRetry) {
+            showHeroState("state-pin");
+          } else {
+            showPinError(data.error || "Los últimos 4 dígitos no coinciden.");
+          }
+          return;
+        }
+
+        state.pin = pin;
+        if (pin) {
+          sessionStorage.setItem(`pin_${state.token}`, pin);
+        }
+        unlockFullInvitation(data);
+      } catch (err) {
+        showPinError("Error de red al validar tu PIN. Intenta nuevamente.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Desbloquear invitación";
+      }
+    }
+
+    // 4. Revelar información protegida y configurar RSVP o Pase QR
+    async function unlockFullInvitation(guestData) {
+      state.guest = guestData;
+      const totalPasses = Math.max(1, Number(guestData.pases) || 1);
+
+      // Portada
+      document.getElementById("hero-guest-name").textContent = guestData.nombre;
+      document.getElementById("hero-guest-passes").textContent = totalPasses === 1
+        ? "Pase personal · 1 lugar reservado"
+        : `Pase familiar · ${totalPasses} lugares reservados`;
+      showHeroState("state-unlocked");
+
+      // Botón superior Guardar Fecha (.ics)
+      document.getElementById("btn-ics").classList.remove("hidden");
+
+      // Sección Fecha, Hora y Lugar
+      document.getElementById("event-date-text").textContent = CONFIG.event.dateDisplay;
+      document.getElementById("event-time-text").textContent = CONFIG.event.timeDisplay;
+      document.getElementById("event-venue-text").textContent = CONFIG.event.venueName;
+      document.getElementById("event-locked-box").classList.add("hidden");
+      document.getElementById("event-unlocked-box").classList.remove("hidden");
+
+      // Sección Mapa
+      const { lat, lng, venueAddress } = CONFIG.event;
+      document.getElementById("venue-address-copy").textContent = venueAddress;
+      const bbox = `${lng - 0.015}%2C${lat - 0.012}%2C${lng + 0.015}%2C${lat + 0.012}`;
+      document.getElementById("map-container").innerHTML = `
+        <iframe
+          title="Ubicación del evento"
+          loading="lazy"
+          referrerpolicy="no-referrer-when-downgrade"
+          src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat}%2C${lng}">
+        </iframe>
+      `;
+      document.getElementById("gmaps-link").href = `https://maps.google.com/?q=${lat},${lng}`;
+      document.getElementById("map-locked-box").classList.add("hidden");
+      document.getElementById("map-unlocked-box").classList.remove("hidden");
+
+      // Sección RSVP
+      document.getElementById("rsvp-locked-box").classList.add("hidden");
+      document.getElementById("rsvp-unlocked-box").classList.remove("hidden");
+      document.getElementById("rsvp-guest-name").textContent = guestData.nombre;
+
+      // Si ya estaba bloqueado/confirmado previamente
+      if (guestData.bloqueado) {
+        await showConfirmedState(guestData.asistencia, guestData.totalPersonas);
+        return;
+      }
+
+      // Poblar selector exactamente hasta el límite de pases
+      document.getElementById("rsvp-guest-quota").textContent =
+        `Tienes hasta ${totalPasses} ${totalPasses === 1 ? "lugar asignado" : "lugares asignados"}`;
+
+      const selectEl = document.getElementById("companions-select");
+      selectEl.innerHTML = "";
+      for (let i = 0; i <= totalPasses - 1; i++) {
+        const opt = document.createElement("option");
+        opt.value = i;
+        opt.textContent = i === 0
+          ? "0 acompañantes (Asistiré solo)"
+          : `${i} ${i === 1 ? "acompañante" : "acompañantes"} (${i + 1} personas en total)`;
+        selectEl.appendChild(opt);
+      }
+    }
+
+    // Mostrar/ocultar acompañantes según radio button
+    document.querySelectorAll('input[name="asiste"]').forEach((radio) => {
+      radio.addEventListener("change", (e) => {
+        document.getElementById("companions-group").classList.toggle("hidden", e.target.value === "No");
+      });
+    });
+
+    // 5. Enviar confirmación RSVP y bloquear token
+    document.getElementById("rsvp-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("submit-btn");
+      const feedbackEl = document.getElementById("rsvp-feedback");
+      feedbackEl.classList.add("hidden");
+
+      const asiste = document.querySelector('input[name="asiste"]:checked').value;
+      const companions = asiste === "Sí" ? Number(document.getElementById("companions-select").value) : 0;
+      const totalPersonas = asiste === "Sí" ? companions + 1 : 0;
+
+      btn.disabled = true;
+      btn.textContent = "Registrando pase...";
+
+      if (isLocalDemoMode()) {
+        localStorage.setItem("demo_rsvp_state", JSON.stringify({ asiste, totalPersonas }));
+        await showConfirmedState(asiste, totalPersonas);
+        return;
+      }
+
+      try {
+        const res = await fetch(CONFIG.appsScriptUrl, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            token: state.token,
+            pin: state.pin,
+            asiste,
+            totalPersonas
+          })
+        });
+        const data = await res.json();
+
+        if (!data.ok) {
+          feedbackEl.textContent = data.error || "No se pudo confirmar tu asistencia.";
+          feedbackEl.classList.remove("hidden");
+          btn.disabled = false;
+          btn.textContent = "Confirmar y generar pase";
+          return;
+        }
+
+        await showConfirmedState(asiste, totalPersonas);
+      } catch (err) {
+        feedbackEl.textContent = "Error de conexión. Intenta nuevamente en unos segundos.";
+        feedbackEl.classList.remove("hidden");
+        btn.disabled = false;
+        btn.textContent = "Confirmar y generar pase";
+      }
+    });
+
+    // 6. Renderizar estado confirmado (Tarjeta VIP QR o cierre si no asiste)
+    async function showConfirmedState(asiste, totalPersonas) {
+      document.getElementById("rsvp-form").classList.add("hidden");
+      document.getElementById("hero-cta-btn").textContent = "Ver mi pase QR ↓";
+
+      if (asiste === "Sí" && totalPersonas > 0) {
+        document.getElementById("rsvp-section-title").innerHTML = "Tu <em>pase</em> de acceso";
+        document.getElementById("rsvp-guest-quota").textContent =
+          `Confirmado · ${totalPersonas} ${totalPersonas === 1 ? "lugar aprobado" : "lugares aprobados"}`;
+
+        await buildVipPassCard({
+          nombre: state.guest.nombre,
+          token: state.token,
+          totalPersonas
+        });
+
+        document.getElementById("vip-pass-view").classList.remove("hidden");
+      } else {
+        document.getElementById("rsvp-section-title").innerHTML = "Respuesta <em>registrada</em>";
+        document.getElementById("rsvp-guest-quota").textContent = "No podrá asistir";
+        document.getElementById("declined-view").classList.remove("hidden");
+      }
+    }
+
+    // 7. Dibujar tarjeta VIP completa en Canvas (720x1040 px) con QR incrustado
+    async function buildVipPassCard({ nombre, token, totalPersonas }) {
+      const qrCanvas = document.createElement("canvas");
+      const qrPayload = `XV-LORELAI|TOKEN:${token.toUpperCase()}|INVITADO:${nombre}|PASES:${totalPersonas}`;
+
+      new QRious({
+        element: qrCanvas,
+        value: qrPayload,
+        size: 340,
+        level: "H",
+        background: "#ffffff",
+        foreground: "#280710"
+      });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = 720;
+      canvas.height = 1040;
+      const ctx = canvas.getContext("2d");
+
+      // Fondo vino profundo
+      const grad = ctx.createLinearGradient(0, 0, 0, 1040);
+      grad.addColorStop(0, "#350A15");
+      grad.addColorStop(1, "#1D050B");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 720, 1040);
+
+      // Marco dorado doble
+      ctx.strokeStyle = "#E6C78A";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(32, 32, 656, 976);
+      ctx.strokeStyle = "rgba(230, 199, 138, 0.35)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(46, 46, 628, 948);
+
+      ctx.textAlign = "center";
+
+      // Encabezado
+      ctx.fillStyle = "#E6C78A";
+      ctx.font = "600 20px Montserrat, sans-serif";
+      ctx.fillText("PASE OFICIAL DE ACCESO", 360, 115);
+
+      ctx.fillStyle = "#F7EFEA";
+      ctx.font = "italic 600 54px Georgia, serif";
+      ctx.fillText("Mis XV Años · Lorelai", 360, 180);
+
+      // Línea divisoria
+      ctx.strokeStyle = "rgba(230, 199, 138, 0.4)";
+      ctx.beginPath();
+      ctx.moveTo(140, 215);
+      ctx.lineTo(580, 215);
+      ctx.stroke();
+
+      // Nombre del invitado
+      ctx.fillStyle = "#D8BEC2";
+      ctx.font = "400 18px Montserrat, sans-serif";
+      ctx.fillText("INVITADO(A)", 360, 265);
+
+      ctx.fillStyle = "#F7EFEA";
+      ctx.font = "600 38px Georgia, serif";
+      wrapCanvasText(ctx, nombre, 360, 315, 580, 44);
+
+      // Pastilla de pases aprobados
+      ctx.fillStyle = "rgba(230, 199, 138, 0.16)";
+      ctx.fillRect(170, 375, 380, 52);
+      ctx.strokeStyle = "#E6C78A";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(170, 375, 380, 52);
+
+      ctx.fillStyle = "#E6C78A";
+      ctx.font = "600 22px Montserrat, sans-serif";
+      const passesLabel = totalPersonas === 1 ? "1 LUGAR APROBADO" : `${totalPersonas} LUGARES APROBADOS`;
+      ctx.fillText(passesLabel, 360, 408);
+
+      // Contenedor blanco para QR de alto contraste
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.roundRect(170, 465, 380, 380, 18);
+      ctx.fill();
+      ctx.drawImage(qrCanvas, 190, 485, 340, 340);
+
+      // Fecha y sede al pie
+      ctx.fillStyle = "#F7EFEA";
+      ctx.font = "500 20px Montserrat, sans-serif";
+      ctx.fillText(`${CONFIG.event.dateDisplay} · ${CONFIG.event.timeDisplay}`, 360, 900);
+
+      ctx.fillStyle = "#D8BEC2";
+      ctx.font = "400 18px Montserrat, sans-serif";
+      ctx.fillText(CONFIG.event.venueName, 360, 934);
+
+      ctx.fillStyle = "#E6C78A";
+      ctx.font = "600 16px Montserrat, sans-serif";
+      ctx.fillText(`FOLIO: ${token.toUpperCase()} · PERSONAL E INTRANSFERIBLE`, 360, 976);
+
+      state.passDataUrl = canvas.toDataURL("image/png");
+      document.getElementById("vip-pass-img").src = state.passDataUrl;
+
+      await new Promise((resolve) => {
+        canvas.toBlob((blob) => {
+          state.passBlob = blob;
+          resolve();
+        }, "image/png");
+      });
+    }
+
+    function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
+      const words = text.split(" ");
+      let line = "";
+      let currentY = y;
+      for (let n = 0; n < words.length; n++) {
+        const testLine = line + words[n] + " ";
+        if (ctx.measureText(testLine).width > maxWidth && n > 0) {
+          ctx.fillText(line.trim(), x, currentY);
+          line = words[n] + " ";
+          currentY += lineHeight;
+        } else {
+          line = testLine;
+        }
+      }
+      ctx.fillText(line.trim(), x, currentY);
+    }
+
+    // 8. Descargar PNG y Compartir por WhatsApp
+    document.getElementById("btn-download-pass").addEventListener("click", () => {
+      if (!state.passDataUrl) return;
+      const a = document.createElement("a");
+      a.href = state.passDataUrl;
+      a.download = `Pase-XV-Lorelai-${state.token.toUpperCase()}.png`;
+      a.click();
+    });
+
+    document.getElementById("btn-share-whatsapp").addEventListener("click", async () => {
+      const filename = `Pase-XV-Lorelai-${state.token.toUpperCase()}.png`;
+      const shareText = `Pase de acceso confirmado para los XV Años de Lorelai (${state.guest.nombre}). Enlace de respaldo: ${window.location.href}`;
+
+      if (state.passBlob && navigator.canShare) {
+        const file = new File([state.passBlob], filename, { type: "image/png" });
+        if (navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({
+              files: [file],
+              title: "Pase VIP · XV Años Lorelai",
+              text: shareText
+            });
+            return;
+          } catch (_) {
+            // Si el usuario cancela el diálogo nativo, no hacemos nada
+            return;
+          }
+        }
+      }
+
+      // Respaldo en navegadores de escritorio: descarga la imagen y abre WhatsApp Web
+      document.getElementById("btn-download-pass").click();
+      window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, "_blank", "noopener");
+    });
+
+    // 9. Descargar archivo de calendario (.ics) solo cuando ya está desbloqueado
+    document.getElementById("btn-ics").addEventListener("click", () => {
+      const { title, venueName, icsStart, icsEnd } = CONFIG.event;
+      const icsContent = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Invitacion Lorelai//ES",
+        "BEGIN:VEVENT",
+        `SUMMARY:${title}`,
+        `DTSTART:${icsStart}`,
+        `DTEND:${icsEnd}`,
+        `LOCATION:${venueName}`,
+        "DESCRIPTION:¡Nos encantará celebrar contigo los XV años de Lorelai!",
+        "END:VEVENT",
+        "END:VCALENDAR"
+      ].join("\r\n");
+
+      const blob = new Blob([icsContent], { type: "text/calendar;charset=utf-8" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "XV-Lorelai.ics";
+      link.click();
+    });
+
+    initSecurityGate();
+  </script>
+</body>
+</html>

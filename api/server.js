@@ -1,0 +1,756 @@
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const http = require('node:http');
+const path = require('node:path');
+const QRCode = require('qrcode');
+const {
+  AUTH_ERROR,
+  SESSION_COOKIE,
+  SESSION_TTL_MS,
+  createAuthService
+} = require('./auth/service');
+const {createAppsScriptRsvpStore} = require('./rsvp/apps-script-rsvp');
+
+const PROJECT_ROOT = path.resolve(__dirname, '..');
+const FRONTEND_ROOT = path.join(PROJECT_ROOT, 'frontend');
+const DEFAULT_DATA_FILE = path.join(__dirname, 'data', 'guests.json');
+const DEFAULT_RSVP_FILE = path.join(__dirname, 'data', 'rsvps.json');
+const DEFAULT_AUTH_LOG = path.join(__dirname, 'data', 'auth-failures.jsonl');
+const DEFAULT_CHECKIN_EVENTS_FILE = path.join(__dirname, 'data', 'checkin-events.json');
+const ATTENDANCE_VALUES = new Set(['Sí, asistiré', 'No podré asistir']);
+const MAX_BODY_BYTES = 4096;
+const HOST_SESSION_COOKIE = 'xv_host_session';
+const HOST_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const HOST_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_HOST_LOGIN_ATTEMPTS = 5;
+const MAX_CHECKIN_PEOPLE = 51;
+const STATIC_ALIASES = new Map([
+  ['/', 'app/index-canva.html'],
+  ['/index-canva.html', 'app/index-canva.html'],
+  ['/host/check-in', 'app/host-check-in.html'],
+  ['/host/check-in.html', 'app/host-check-in.html'],
+  ['/index.html', 'archive/index.html'],
+  ['/index2.html', 'archive/index2.html'],
+  ['/index3.html', 'archive/index3.html'],
+  ['/index4.html', 'archive/index4.html']
+]);
+
+async function readJsonFile(filePath, fallback) {
+  try {
+    return JSON.parse(await fsp.readFile(filePath, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return fallback;
+    throw error;
+  }
+}
+
+async function writeJsonFileAtomically(filePath, value) {
+  await fsp.mkdir(path.dirname(filePath), {recursive: true});
+  const temporaryFile = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  await fsp.writeFile(temporaryFile, `${JSON.stringify(value, null, 2)}\n`, {mode: 0o600});
+  await fsp.rename(temporaryFile, filePath);
+}
+
+function getCookieValue(header, cookieName) {
+  for (const part of (header || '').split(';')) {
+    const separator = part.indexOf('=');
+    if (separator >= 0 && part.slice(0, separator).trim() === cookieName) {
+      return part.slice(separator + 1).trim();
+    }
+  }
+  return null;
+}
+
+function constantTimeStringEquals(value, expected) {
+  const valueBytes = Buffer.from(value);
+  const expectedBytes = Buffer.from(expected);
+  return valueBytes.length === expectedBytes.length &&
+    crypto.timingSafeEqual(valueBytes, expectedBytes);
+}
+
+function createHostSession(secret, expiresAt) {
+  const payload = Buffer.from(JSON.stringify({role: 'host', expiresAt})).toString('base64url');
+  const signature = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  return `${payload}.${signature}`;
+}
+
+function hasValidHostSession(cookieHeader, secret) {
+  const sessionCookie = getCookieValue(cookieHeader, HOST_SESSION_COOKIE);
+  if (typeof sessionCookie !== 'string' || sessionCookie.length > 512) return false;
+  const [payload, signature, extra] = sessionCookie.split('.');
+  if (!payload || !signature || extra) return false;
+
+  const expected = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  if (!constantTimeStringEquals(signature, expected)) return false;
+
+  try {
+    const session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return session?.role === 'host' &&
+      Number.isSafeInteger(session.expiresAt) &&
+      session.expiresAt > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function isSameOrigin(req) {
+  if (!req.headers.origin) return true;
+  try {
+    return new URL(req.headers.origin).host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+function getAccessCounts(events) {
+  return events.reduce((counts, event) => {
+    if (event.action === 'scan') counts.scans += 1;
+    if (event.action === 'entry') counts.checkedIn += event.people_count;
+    if (event.action === 'reentry') counts.reentries += event.people_count;
+    return counts;
+  }, {scans: 0, checkedIn: 0, reentries: 0});
+}
+
+function createCheckinSummary(record, events) {
+  const counts = getAccessCounts(events);
+  const authorized = record.attendance === 'Sí, asistiré' ? record.companions + 1 : 0;
+  return {
+    guest: record.guest,
+    attendance: record.attendance,
+    companions: record.companions,
+    authorized_count: authorized,
+    checked_in_count: counts.checkedIn,
+    remaining_count: Math.max(authorized - counts.checkedIn, 0),
+    reentry_count: counts.reentries,
+    scan_count: counts.scans,
+    recent_events: events.slice(-10).reverse().map((event) => ({
+      action: event.action,
+      occurred_at: event.occurred_at,
+      people_count: event.people_count
+    }))
+  };
+}
+
+async function readRequestJson(req) {
+  if (!req.headers['content-type']?.toLowerCase().startsWith('application/json')) {
+    const error = new Error('Se requiere contenido JSON.');
+    error.statusCode = 415;
+    throw error;
+  }
+
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of req) {
+    length += chunk.length;
+    if (length > MAX_BODY_BYTES) {
+      const error = new Error('La solicitud es demasiado grande.');
+      error.statusCode = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+
+  let body;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    const error = new Error('JSON inválido.');
+    error.statusCode = 400;
+    throw error;
+  }
+  if (!body || Array.isArray(body) || typeof body !== 'object') {
+    const error = new Error('El cuerpo debe ser un objeto JSON.');
+    error.statusCode = 400;
+    throw error;
+  }
+  return body;
+}
+
+function setSecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+}
+
+function sendJson(res, statusCode, payload, headers = {}) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...headers
+  });
+  res.end(JSON.stringify(payload));
+}
+
+function mimeType(filePath) {
+  const types = {
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.svg': 'image/svg+xml',
+    '.webp': 'image/webp',
+    '.mp3': 'audio/mpeg',
+    '.m4a': 'audio/mp4',
+    '.opus': 'audio/ogg',
+    '.mp4': 'video/mp4'
+  };
+  return types[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
+}
+
+function parseByteRange(value, size) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(value || '');
+  if (!match || (!match[1] && !match[2])) return null;
+
+  let start;
+  let end;
+  if (!match[1]) {
+    const suffixLength = Number(match[2]);
+    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) return null;
+    start = Math.max(size - suffixLength, 0);
+    end = size - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] ? Number(match[2]) : size - 1;
+  }
+
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+      start < 0 || start >= size || end < start) return null;
+  return {start, end: Math.min(end, size - 1)};
+}
+
+async function serveStatic(req, res, pathname, staticRoot) {
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(pathname);
+  } catch {
+    res.writeHead(400).end('Solicitud inválida.');
+    return;
+  }
+
+  const relativePath = STATIC_ALIASES.get(decodedPath) || decodedPath.replace(/^\/+/, '');
+  const segments = relativePath.split(/[\\/]+/);
+  const forbidden = segments.some((segment) =>
+    !segment || segment.startsWith('.') ||
+    ['api', 'test', 'tests', 'node_modules'].includes(segment.toLowerCase())
+  ) || ['server.js', 'apps-script-rsvp.js', 'package.json', 'package-lock.json'].includes(relativePath.toLowerCase()) ||
+    path.extname(relativePath).toLowerCase() === '.json';
+  if (forbidden) {
+    res.writeHead(404).end('No encontrado.');
+    return;
+  }
+
+  const root = path.resolve(staticRoot);
+  const filePath = path.resolve(root, relativePath);
+  const relativeToRoot = path.relative(root, filePath);
+  if (relativeToRoot.startsWith('..') || path.isAbsolute(relativeToRoot)) {
+    res.writeHead(404).end('No encontrado.');
+    return;
+  }
+
+  let stat;
+  try {
+    stat = await fsp.stat(filePath);
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+    res.writeHead(404).end('No encontrado.');
+    return;
+  }
+  if (!stat.isFile()) {
+    res.writeHead(404).end('No encontrado.');
+    return;
+  }
+
+  const headers = {
+    'Content-Type': mimeType(filePath),
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': path.extname(filePath).toLowerCase() === '.html' ? 'no-cache' : 'public, max-age=3600'
+  };
+  let statusCode = 200;
+  let start = 0;
+  let end = stat.size - 1;
+  if (req.headers.range) {
+    const range = parseByteRange(req.headers.range, stat.size);
+    if (!range) {
+      res.writeHead(416, {'Content-Range': `bytes */${stat.size}`}).end();
+      return;
+    }
+    ({start, end} = range);
+    statusCode = 206;
+    headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`;
+  }
+
+  headers['Content-Length'] = Math.max(0, end - start + 1);
+  res.writeHead(statusCode, headers);
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  fs.createReadStream(filePath, {start, end}).pipe(res);
+}
+
+function createInvitationServer(options = {}) {
+  const dataFile = options.dataFile || DEFAULT_DATA_FILE;
+  const rsvpFile = options.rsvpFile || DEFAULT_RSVP_FILE;
+  const authLog = options.authLog || DEFAULT_AUTH_LOG;
+  const checkinEventsFile = options.checkinEventsFile || DEFAULT_CHECKIN_EVENTS_FILE;
+  const staticRoot = options.staticRoot || FRONTEND_ROOT;
+  const hostAccessCode = options.hostAccessCode ?? process.env.HOST_ACCESS_CODE ?? '';
+  const configuredPublicBaseUrl = options.publicBaseUrl ?? process.env.PUBLIC_BASE_URL ?? '';
+  if (typeof hostAccessCode !== 'string' ||
+      (hostAccessCode && (hostAccessCode.length < 12 || hostAccessCode.length > 256))) {
+    throw new Error('HOST_ACCESS_CODE must contain 12-256 characters.');
+  }
+  if (configuredPublicBaseUrl) {
+    let publicBaseUrl;
+    try {
+      publicBaseUrl = new URL(configuredPublicBaseUrl);
+    } catch {
+      throw new Error('PUBLIC_BASE_URL must be a valid URL.');
+    }
+    if (!['http:', 'https:'].includes(publicBaseUrl.protocol) ||
+        (process.env.NODE_ENV === 'production' && publicBaseUrl.protocol !== 'https:')) {
+      throw new Error('PUBLIC_BASE_URL must use HTTPS in production.');
+    }
+  }
+  const gasRsvpUrl = options.gasRsvpUrl ?? process.env.GAS_RSVP_URL ?? '';
+  const gasRsvpSecret = options.gasRsvpSecret ?? process.env.GAS_RSVP_SECRET ?? '';
+  if (Boolean(gasRsvpUrl) !== Boolean(gasRsvpSecret)) {
+    throw new Error('GAS_RSVP_URL and GAS_RSVP_SECRET must both be configured.');
+  }
+  const appsScriptRsvpStore = gasRsvpUrl
+    ? createAppsScriptRsvpStore({url: gasRsvpUrl, secret: gasRsvpSecret})
+    : null;
+  const configuredSessionSecret = options.sessionSecret ?? process.env.SESSION_SECRET;
+  const sessionSecret = configuredSessionSecret ??
+    (process.env.NODE_ENV === 'production' ? '' : crypto.randomBytes(32).toString('hex'));
+  if (typeof sessionSecret !== 'string' || sessionSecret.length < 32) {
+    throw new Error('SESSION_SECRET must contain at least 32 characters in production.');
+  }
+  const logger = options.logger || (appsScriptRsvpStore
+    ? (event) => appsScriptRsvpStore.logEvent(event)
+    : async (event) => {
+      await fsp.mkdir(path.dirname(authLog), {recursive: true});
+      await fsp.appendFile(authLog, `${JSON.stringify(event)}\n`, {encoding: 'utf8', mode: 0o600});
+    });
+
+  const guests = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+  const authService = createAuthService(guests, sessionSecret);
+  let rsvpWrites = Promise.resolve();
+  const hostLoginAttempts = new Map();
+
+  async function getRsvps() {
+    const value = await readJsonFile(rsvpFile, {});
+    if (!value || Array.isArray(value) || typeof value !== 'object') {
+      throw new Error('api/data/rsvps.json debe contener un objeto indexado por fingerprint.');
+    }
+    for (const [fingerprint, rsvp] of Object.entries(value)) {
+      if (!/^[a-f0-9]{64}$/.test(fingerprint) ||
+          !rsvp || typeof rsvp !== 'object' || Array.isArray(rsvp)) {
+        throw new Error('api/data/rsvps.json contiene una confirmación inválida.');
+      }
+    }
+    return value;
+  }
+
+  async function getRsvp(key) {
+    if (appsScriptRsvpStore) return appsScriptRsvpStore.get(key);
+    const rsvps = await getRsvps();
+    return rsvps[key] || null;
+  }
+
+  async function getCheckinEvents() {
+    const events = await readJsonFile(checkinEventsFile, []);
+    if (!Array.isArray(events) || events.some((event) =>
+      !event || typeof event !== 'object' || Array.isArray(event) ||
+      typeof event.token_hash !== 'string' || !/^[a-f0-9]{64}$/.test(event.token_hash) ||
+      !['scan', 'entry', 'reentry'].includes(event.action) ||
+      typeof event.occurred_at !== 'string' ||
+      !Number.isSafeInteger(event.people_count) || event.people_count < 0
+    )) {
+      throw new Error('api/data/checkin-events.json contains invalid check-in events.');
+    }
+    return events;
+  }
+
+  function saveRsvp(key, guestName, record) {
+    const operation = rsvpWrites.then(async () => {
+      if (appsScriptRsvpStore) {
+        return appsScriptRsvpStore.save(key, guestName, record);
+      }
+      const rsvps = await getRsvps();
+      if (Object.hasOwn(rsvps, key)) return false;
+      rsvps[key] = {
+        guest: guestName,
+        ...record
+      };
+      await writeJsonFileAtomically(rsvpFile, rsvps);
+      return true;
+    });
+    rsvpWrites = operation.catch(() => {});
+    return operation;
+  }
+
+  function recordCheckinEvent(tokenHash, event) {
+    const operation = rsvpWrites.then(async () => {
+      if (appsScriptRsvpStore) {
+        return appsScriptRsvpStore.recordCheckinEvent(tokenHash, event);
+      }
+
+      const rsvps = await getRsvps();
+      const record = rsvps[tokenHash];
+      if (!record) return {found: false};
+
+      const events = await getCheckinEvents();
+      const ticketEvents = events.filter((item) => item.token_hash === tokenHash);
+      const current = createCheckinSummary(record, ticketEvents);
+      if (event.action === 'entry') {
+        if (record.attendance !== 'Sí, asistiré') {
+          return {found: true, accepted: false, error: 'not_attending', ticket: current};
+        }
+        if (current.checked_in_count + event.people_count > current.authorized_count) {
+          return {found: true, accepted: false, error: 'capacity_reached', ticket: current};
+        }
+      }
+      if (event.action === 'reentry') {
+        if (current.checked_in_count === 0) {
+          return {found: true, accepted: false, error: 'no_previous_entry', ticket: current};
+        }
+        if (event.people_count > current.checked_in_count) {
+          return {found: true, accepted: false, error: 'reentry_exceeds_entries', ticket: current};
+        }
+      }
+
+      const storedEvent = {
+        token_hash: tokenHash,
+        action: event.action,
+        occurred_at: new Date().toISOString(),
+        people_count: event.people_count,
+        operator: 'shared_code'
+      };
+      events.push(storedEvent);
+      await writeJsonFileAtomically(checkinEventsFile, events);
+      return {
+        found: true,
+        accepted: true,
+        ticket: createCheckinSummary(record, [...ticketEvents, storedEvent])
+      };
+    });
+    rsvpWrites = operation.catch(() => {});
+    return operation;
+  }
+
+  function addGuestDetails(ticket, tokenHash) {
+    const guest = authService.getGuestByTokenHash(tokenHash);
+    return {
+      ...ticket,
+      relationship: guest?.relationship ?? null,
+      table: guest?.table || null
+    };
+  }
+
+  async function createCheckinQr(req, tokenHash) {
+    if (process.env.NODE_ENV === 'production' && !configuredPublicBaseUrl && !req.headers.origin) {
+      throw new Error('PUBLIC_BASE_URL is required to generate production check-in QR codes.');
+    }
+    const origin = configuredPublicBaseUrl
+      ? new URL(configuredPublicBaseUrl).origin
+      : req.headers.origin
+        ? new URL(req.headers.origin).origin
+        : `${process.env.NODE_ENV === 'production' ? 'https' : 'http'}://${req.headers.host || 'localhost'}`;
+    const ticketUrl = new URL('/host/check-in', origin);
+    ticketUrl.searchParams.set('ticket', tokenHash);
+    return QRCode.toDataURL(ticketUrl.href, {
+      errorCorrectionLevel: 'M',
+      margin: 2,
+      width: 280
+    });
+  }
+
+  function registerHostLoginFailure(clientAddress) {
+    const now = Date.now();
+    for (const [address, attempt] of hostLoginAttempts) {
+      if (attempt.resetAt <= now) hostLoginAttempts.delete(address);
+    }
+    let attempt = hostLoginAttempts.get(clientAddress);
+    if (!attempt || attempt.resetAt <= now) {
+      attempt = {count: 0, resetAt: now + HOST_LOGIN_WINDOW_MS};
+      hostLoginAttempts.set(clientAddress, attempt);
+    }
+    attempt.count += 1;
+    return attempt.count >= MAX_HOST_LOGIN_ATTEMPTS;
+  }
+
+  async function logAuthFailure(token, reason) {
+    await logger({
+      event: 'auth_failed',
+      occurred_at: new Date().toISOString(),
+      token_fingerprint: token ? authService.hashToken(token).slice(0, 16) : null,
+      reason
+    });
+  }
+
+  const server = http.createServer(async (req, res) => {
+    setSecurityHeaders(res);
+    let url;
+    try {
+      url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    } catch {
+      res.writeHead(400).end('Solicitud inválida.');
+      return;
+    }
+
+    try {
+      if (url.pathname === '/api/health' && req.method === 'GET') {
+        sendJson(res, 200, {ok: true});
+        return;
+      }
+
+      if (url.pathname === '/api/auth' && req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        const body = await readRequestJson(req);
+        const token = typeof body.token === 'string' ? body.token : '';
+        const pin = typeof body.pin === 'string' ? body.pin : '';
+        const authentication = authService.authenticate(req, token, pin);
+
+        if (!authentication.authenticated) {
+          const rateLimited = authentication.rateLimited;
+          await logAuthFailure(token, rateLimited ? 'rate_limited_or_invalid_credentials' : 'invalid_credentials');
+          sendJson(res, rateLimited ? 429 : 401, {error: AUTH_ERROR});
+          return;
+        }
+
+        const {guest, tokenHash} = authentication;
+        const rsvp = await getRsvp(tokenHash);
+        const confirmed = Boolean(rsvp);
+        const checkinQr = rsvp?.attendance === 'Sí, asistiré'
+          ? await createCheckinQr(req, tokenHash)
+          : null;
+        const expiresAt = Date.now() + SESSION_TTL_MS;
+        const sessionCookie = authService.createSessionCookie(tokenHash, expiresAt);
+        const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        sendJson(res, 200, {
+          guest: {
+            guest: guest.guest,
+            max_companions: guest.max_companions,
+            type: guest.type
+          },
+          confirmed,
+          ...(checkinQr ? {checkin_qr: checkinQr} : {})
+        }, {
+          'Set-Cookie': `${SESSION_COOKIE}=${sessionCookie}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL_MS / 1000}${secureCookie}`
+        });
+        return;
+      }
+
+      if (url.pathname === '/api/rsvp' && req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        const session = authService.readSession(req.headers.cookie);
+        if (!session) {
+          sendJson(res, 401, {error: 'La sesión expiró. Vuelve a abrir la invitación.'});
+          return;
+        }
+        const guest = authService.getGuestByTokenHash(session.tokenHash);
+        if (!guest) {
+          sendJson(res, 401, {error: 'La sesión expiró. Vuelve a abrir la invitación.'});
+          return;
+        }
+        const body = await readRequestJson(req);
+        const attendance = body.attendance;
+        const companions = body.companions === undefined ? 0 : body.companions;
+        const maxCompanions = guest.type === 'INDIVIDUAL' ? 0 : guest.max_companions;
+        if (!ATTENDANCE_VALUES.has(attendance) ||
+            !Number.isSafeInteger(companions) ||
+            companions < 0 || companions > maxCompanions ||
+            (attendance === 'No podré asistir' && companions !== 0)) {
+          sendJson(res, 400, {error: 'La respuesta o el número de acompañantes no es válido.'});
+          return;
+        }
+
+        const checkinQr = attendance === 'Sí, asistiré'
+          ? await createCheckinQr(req, session.tokenHash)
+          : null;
+        const saved = await saveRsvp(session.tokenHash, guest.guest, {
+          attendance,
+          companions,
+          submitted_at: new Date().toISOString()
+        });
+        if (!saved) {
+          sendJson(res, 409, {error: 'Tu asistencia ya fue confirmada previamente, gracias por acompañarme.'});
+          return;
+        }
+        sendJson(res, 201, {
+          ok: true,
+          ...(checkinQr ? {checkin_qr: checkinQr} : {})
+        });
+        return;
+      }
+
+      if (url.pathname === '/api/host/session' && req.method === 'GET') {
+        sendJson(res, 200, {
+          authenticated: hasValidHostSession(req.headers.cookie, sessionSecret)
+        });
+        return;
+      }
+
+      if (url.pathname === '/api/host/login' && req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        if (!hostAccessCode) {
+          sendJson(res, 503, {error: 'El acceso de hostess no está configurado.'});
+          return;
+        }
+        const body = await readRequestJson(req);
+        const clientAddress = req.socket.remoteAddress || 'unknown';
+        const priorAttempt = hostLoginAttempts.get(clientAddress);
+        if (priorAttempt?.count >= MAX_HOST_LOGIN_ATTEMPTS &&
+            priorAttempt.resetAt > Date.now()) {
+          sendJson(res, 429, {error: 'Demasiados intentos. Intenta de nuevo más tarde.'});
+          return;
+        }
+        const code = typeof body.code === 'string' ? body.code : '';
+        if (!constantTimeStringEquals(code, hostAccessCode)) {
+          const rateLimited = registerHostLoginFailure(clientAddress);
+          sendJson(res, rateLimited ? 429 : 401, {
+            error: rateLimited
+              ? 'Demasiados intentos. Intenta de nuevo más tarde.'
+              : 'Código de acceso incorrecto.'
+          });
+          return;
+        }
+        hostLoginAttempts.delete(clientAddress);
+        const expiresAt = Date.now() + HOST_SESSION_TTL_MS;
+        const signedSession = createHostSession(sessionSecret, expiresAt);
+        const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        sendJson(res, 200, {ok: true}, {
+          'Set-Cookie': `${HOST_SESSION_COOKIE}=${signedSession}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${HOST_SESSION_TTL_MS / 1000}${secureCookie}`
+        });
+        return;
+      }
+
+      if (url.pathname === '/api/host/logout' && req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        sendJson(res, 200, {ok: true}, {
+          'Set-Cookie': `${HOST_SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookie}`
+        });
+        return;
+      }
+
+      if ((url.pathname === '/api/host/ticket' || url.pathname === '/api/host/check-in') &&
+          req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        if (!hasValidHostSession(req.headers.cookie, sessionSecret)) {
+          sendJson(res, 401, {error: 'Inicia sesión para usar el control de acceso.'});
+          return;
+        }
+        const body = await readRequestJson(req);
+        const tokenHash = typeof body.token_fingerprint === 'string' ? body.token_fingerprint : '';
+        if (!/^[a-f0-9]{64}$/.test(tokenHash)) {
+          sendJson(res, 400, {error: 'El código QR no es válido.'});
+          return;
+        }
+
+        if (url.pathname === '/api/host/ticket') {
+          const result = await recordCheckinEvent(tokenHash, {action: 'scan', people_count: 0});
+          if (!result.found) {
+            sendJson(res, 404, {error: 'No se encontró una confirmación para este código.'});
+            return;
+          }
+          sendJson(res, 200, {ticket: addGuestDetails(result.ticket, tokenHash)});
+          return;
+        }
+
+        const action = body.action;
+        const peopleCount = body.people_count;
+        if (!['entry', 'reentry'].includes(action) ||
+            !Number.isSafeInteger(peopleCount) ||
+            peopleCount < 1 || peopleCount > MAX_CHECKIN_PEOPLE) {
+          sendJson(res, 400, {error: 'La cantidad de personas no es válida.'});
+          return;
+        }
+        const result = await recordCheckinEvent(tokenHash, {
+          action,
+          people_count: peopleCount
+        });
+        if (!result.found) {
+          sendJson(res, 404, {error: 'No se encontró una confirmación para este código.'});
+          return;
+        }
+        if (!result.accepted) {
+          const errors = {
+            capacity_reached: 'El cupo autorizado ya fue registrado. Si es un reingreso, regístralo como tal.',
+            no_previous_entry: 'No hay una entrada anterior registrada para este reingreso.',
+            reentry_exceeds_entries: 'El reingreso no puede superar el número de personas que ya registraron entrada.',
+            not_attending: 'Esta invitación no tiene una asistencia confirmada.'
+          };
+          const error = errors[result.error] || 'No se pudo registrar el movimiento.';
+          sendJson(res, 409, {error, ticket: addGuestDetails(result.ticket, tokenHash)});
+          return;
+        }
+        sendJson(res, 200, {ticket: addGuestDetails(result.ticket, tokenHash)});
+        return;
+      }
+
+      if (url.pathname === '/api/auth' || url.pathname === '/api/rsvp' ||
+          url.pathname === '/api/health' || url.pathname === '/api' ||
+          url.pathname.startsWith('/api/')) {
+        sendJson(res, 404, {error: 'No encontrado.'});
+        return;
+      }
+
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, {Allow: 'GET, HEAD'}).end('Método no permitido.');
+        return;
+      }
+      await serveStatic(req, res, url.pathname, staticRoot);
+    } catch (error) {
+      if (res.headersSent) {
+        res.destroy(error);
+        return;
+      }
+      if (error.statusCode) {
+        sendJson(res, error.statusCode, {error: error.message});
+        return;
+      }
+      console.error('Error procesando la solicitud:', error);
+      sendJson(res, 500, {error: 'No se pudo completar la solicitud.'});
+    }
+  });
+
+  return server;
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT || 8000);
+  const host = process.env.HOST || '0.0.0.0';
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error('PORT debe ser un puerto válido.');
+  }
+  const server = createInvitationServer();
+  server.listen(port, host, () => {
+    const address = server.address();
+    const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host;
+    console.log(`Invitación disponible en http://${displayHost}:${address.port}/index-canva.html`);
+  });
+}
+
+module.exports = {
+  createInvitationServer
+};

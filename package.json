@@ -1,0 +1,16 @@
+{
+  "name": "xv-invite",
+  "version": "1.0.0",
+  "description": "Invitación virtual",
+  "license": "ISC",
+  "author": "",
+  "type": "commonjs",
+  "main": "api/server.js",
+  "scripts": {
+    "start": "node api/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  }
+}

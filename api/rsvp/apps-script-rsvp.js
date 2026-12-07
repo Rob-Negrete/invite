@@ -1,0 +1,113 @@
+const MIN_SHARED_SECRET_LENGTH = 32;
+const REQUEST_TIMEOUT_MS = 15000;
+
+function createAppsScriptRsvpStore({url, secret}) {
+  if (typeof url !== 'string' || !url.trim() ||
+      typeof secret !== 'string' || secret.length < MIN_SHARED_SECRET_LENGTH || secret.length > 256) {
+    throw new Error('Apps Script RSVP requires a URL and a 32-256 character shared secret.');
+  }
+
+  let endpoint;
+  try {
+    endpoint = new URL(url);
+  } catch {
+    throw new Error('GAS_RSVP_URL must be a valid URL.');
+  }
+  const isLoopbackHttp = endpoint.protocol === 'http:' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
+  if (endpoint.protocol !== 'https:' && !isLoopbackHttp) {
+    throw new Error('GAS_RSVP_URL must use HTTPS.');
+  }
+
+  async function request(action, payload) {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action, secret, ...payload}),
+      redirect: 'follow',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+    if (!response.ok) {
+      throw new Error(`Apps Script RSVP request failed with HTTP ${response.status}.`);
+    }
+
+    let result;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error('Apps Script RSVP endpoint returned invalid JSON.');
+    }
+    if (!result || typeof result !== 'object' || result.ok !== true) {
+      throw new Error('Apps Script RSVP endpoint rejected the request.');
+    }
+    return result;
+  }
+
+  function validateTokenHash(tokenHash) {
+    if (typeof tokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(tokenHash)) {
+      throw new Error('A SHA-256 token fingerprint is required for RSVP storage.');
+    }
+  }
+
+  return {
+    async has(tokenHash) {
+      validateTokenHash(tokenHash);
+      const result = await request('has_rsvp', {token_hash: tokenHash});
+      if (typeof result.confirmed !== 'boolean') {
+        throw new Error('Apps Script RSVP endpoint returned an invalid confirmation state.');
+      }
+      return result.confirmed;
+    },
+
+    async get(tokenHash) {
+      validateTokenHash(tokenHash);
+      const result = await request('get_rsvp', {token_hash: tokenHash});
+      if (typeof result.found !== 'boolean' ||
+          (result.found && (!result.record || typeof result.record !== 'object'))) {
+        throw new Error('Apps Script RSVP endpoint returned an invalid RSVP record.');
+      }
+      return result.found ? result.record : null;
+    },
+
+    async save(tokenHash, guest, record) {
+      validateTokenHash(tokenHash);
+      const result = await request('save_rsvp', {
+        token_hash: tokenHash,
+        guest,
+        record
+      });
+      if (result.saved === true) return true;
+      if (result.saved === false && result.duplicate === true) return false;
+      throw new Error('Apps Script RSVP endpoint returned an invalid save result.');
+    },
+
+    async recordCheckinEvent(tokenHash, event) {
+      validateTokenHash(tokenHash);
+      const result = await request('record_checkin_event', {
+        token_hash: tokenHash,
+        event
+      });
+      if (result.found === false) return {found: false};
+      if (result.found !== true || typeof result.accepted !== 'boolean' ||
+          (result.accepted && (!result.ticket || typeof result.ticket !== 'object')) ||
+          (!result.accepted && typeof result.error !== 'string')) {
+        throw new Error('Apps Script RSVP endpoint returned an invalid check-in result.');
+      }
+      return {
+        found: true,
+        accepted: result.accepted,
+        ...(result.error ? {error: result.error} : {}),
+        ticket: result.ticket
+      };
+    },
+
+    async logEvent(event) {
+      const result = await request('log_event', {event});
+      if (result.logged !== true) {
+        throw new Error('Apps Script RSVP endpoint returned an invalid event log result.');
+      }
+    }
+  };
+}
+
+module.exports = {createAppsScriptRsvpStore};

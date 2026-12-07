@@ -1,0 +1,142 @@
+const crypto = require('node:crypto');
+
+const AUTH_ERROR = 'Parece que tenemos un problema con la plataforma, por favor comunícate con los organizadores para ayudarte a resolverlo.';
+const RELATIONSHIPS = new Set(['FRIEND', 'FAMILY_FRIEND', 'RELATIVES', 'CORE_FAMILY']);
+const INVITATION_TYPES = new Set(['SHARED', 'INDIVIDUAL']);
+const MAX_COMPANIONS = 50;
+const MAX_FAILED_ATTEMPTS = 5;
+const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+const SESSION_COOKIE = 'xv_invitation_session';
+
+function hashToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function safeEqual(value, expected) {
+  const actualBytes = Buffer.from(value);
+  const expectedBytes = Buffer.from(expected);
+  return actualBytes.length === expectedBytes.length &&
+    crypto.timingSafeEqual(actualBytes, expectedBytes);
+}
+
+function validateGuests(guests) {
+  if (!Array.isArray(guests)) throw new Error('api/data/guests.json debe contener un arreglo.');
+
+  const tokens = new Set();
+  for (const guest of guests) {
+    if (!guest || typeof guest !== 'object' ||
+        typeof guest.token !== 'string' || !guest.token.trim() || guest.token.length > 128 ||
+        tokens.has(guest.token) ||
+        typeof guest.guest !== 'string' || !guest.guest.trim() ||
+        !Number.isSafeInteger(guest.max_companions) ||
+        guest.max_companions < 0 || guest.max_companions > MAX_COMPANIONS ||
+        !RELATIONSHIPS.has(guest.relationship) ||
+        typeof guest.table !== 'string' ||
+        typeof guest.last4_phone !== 'string' || !/^\d{4}$/.test(guest.last4_phone) ||
+        !INVITATION_TYPES.has(guest.type)) {
+      throw new Error('api/data/guests.json contiene una invitación inválida o duplicada.');
+    }
+    tokens.add(guest.token);
+  }
+  return guests;
+}
+
+function readCookie(header, cookieName) {
+  for (const part of (header || '').split(';')) {
+    const separator = part.indexOf('=');
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() === cookieName) {
+      return part.slice(separator + 1).trim();
+    }
+  }
+  return null;
+}
+
+function createAuthService(guests, sessionSecret) {
+  validateGuests(guests);
+  const guestByToken = new Map(guests.map((guest) => [guest.token, guest]));
+  const guestByTokenHash = new Map(guests.map((guest) => [hashToken(guest.token), guest]));
+  const attempts = new Map();
+
+  function registerFailedAttempt(key) {
+    const now = Date.now();
+    for (const [attemptKey, attempt] of attempts) {
+      if (attempt.resetAt <= now) attempts.delete(attemptKey);
+    }
+    let attempt = attempts.get(key);
+    if (!attempt || attempt.resetAt <= now) {
+      attempt = {count: 0, resetAt: now + ATTEMPT_WINDOW_MS};
+      attempts.set(key, attempt);
+    }
+    attempt.count += 1;
+    return attempt.count > MAX_FAILED_ATTEMPTS;
+  }
+
+  function signSession(tokenHash, expiresAt) {
+    const payload = Buffer.from(JSON.stringify({tokenHash, expiresAt})).toString('base64url');
+    const signature = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
+    return `${payload}.${signature}`;
+  }
+
+  function verifySession(value) {
+    if (typeof value !== 'string' || value.length > 512) return null;
+    const [payload, signature, extra] = value.split('.');
+    if (!payload || !signature || extra) return null;
+
+    const expectedSignature = crypto.createHmac('sha256', sessionSecret)
+      .update(payload)
+      .digest('base64url');
+    if (!safeEqual(signature, expectedSignature)) return null;
+
+    let session;
+    try {
+      session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    } catch {
+      return null;
+    }
+    if (!session || typeof session.tokenHash !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(session.tokenHash) ||
+        !Number.isSafeInteger(session.expiresAt) || session.expiresAt <= Date.now() ||
+        !guestByTokenHash.has(session.tokenHash)) {
+      return null;
+    }
+    return session;
+  }
+
+  return {
+    authenticate(req, token, pin) {
+      const key = hashToken(`${req.socket.remoteAddress || 'unknown'}\0${token}`);
+      const limited = attempts.get(key)?.count >= MAX_FAILED_ATTEMPTS;
+      const guest = token.length <= 128 ? guestByToken.get(token) : null;
+      const authenticated = !limited && guest && /^\d{4}$/.test(pin) &&
+        safeEqual(pin, guest.last4_phone);
+
+      if (!authenticated) {
+        return {authenticated: false, rateLimited: limited || registerFailedAttempt(key)};
+      }
+
+      attempts.delete(key);
+      return {authenticated: true, guest, tokenHash: hashToken(token)};
+    },
+    createSessionCookie(tokenHash, expiresAt) {
+      return signSession(tokenHash, expiresAt);
+    },
+    getGuestByTokenHash(tokenHash) {
+      return guestByTokenHash.get(tokenHash);
+    },
+    hashToken,
+    readSession(cookieHeader) {
+      return verifySession(readCookie(cookieHeader, SESSION_COOKIE));
+    }
+  };
+}
+
+module.exports = {
+  AUTH_ERROR,
+  RELATIONSHIPS: [...RELATIONSHIPS],
+  SESSION_COOKIE,
+  SESSION_TTL_MS,
+  createAuthService,
+  validateGuests
+};
