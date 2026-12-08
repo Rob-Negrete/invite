@@ -1,0 +1,44 @@
+name: Deploy Cloudflare Worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/app/**'
+      - 'frontend/assets/**'
+      - 'frontend/cloudflare/**'
+      - '.github/workflows/deploy-cloudflare.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-cloudflare
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Build frontend
+        env:
+          API_ORIGIN: ${{ vars.API_ORIGIN }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+        run: |
+          : "${TURNSTILE_SITE_KEY:?Set the TURNSTILE_SITE_KEY repository variable}"
+          node -e 'const url = new URL(process.env.API_ORIGIN); if (url.protocol !== "https:" || url.origin !== process.env.API_ORIGIN || !url.hostname.endsWith(".onrender.com")) throw new Error("Set API_ORIGIN to the HTTPS Render origin");'
+          node frontend/cloudflare/build.mjs
+      - name: Deploy Worker
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.136.3'
+          command: deploy --config frontend/cloudflare/wrangler.jsonc --var API_ORIGIN:${{ vars.API_ORIGIN }}
