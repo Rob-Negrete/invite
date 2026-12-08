@@ -159,9 +159,11 @@
     <p class="welcome-description">Acompáñame a celebrar esta noche inolvidable.</p>
     <button id="welcome-enter" class="welcome-enter" type="button">Abrir invitación <i data-lucide="arrow-right"></i></button>
     <form id="pin-form" class="welcome-pin-form" data-turnstile-sitekey="" hidden>
-     <label for="pin-input">Escribe los últimos 4 dígitos de tu teléfono</label>
-     <input id="pin-input" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
-     <button class="welcome-enter" type="submit">Continuar <i data-lucide="arrow-right"></i></button>
+     <div id="pin-controls" hidden>
+      <label for="pin-input">Escribe los últimos 4 dígitos de tu teléfono</label>
+      <input id="pin-input" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
+      <button class="welcome-enter" type="submit">Continuar <i data-lucide="arrow-right"></i></button>
+     </div>
      <p id="auth-status" class="auth-status" role="status" aria-live="polite"></p>
      <div id="guest-turnstile" hidden></div>
      <p id="turnstile-status" class="auth-status" role="status" hidden></p>
@@ -505,6 +507,7 @@
 
     const turnstileSiteKey = authForm.dataset.turnstileSitekey;
     const turnstileError = 'Completa la verificación de seguridad e inténtalo de nuevo.';
+    const pinControls = document.getElementById('pin-controls');
     const authButton = authForm.querySelector('button[type="submit"]');
     const turnstileContainer = document.getElementById('guest-turnstile');
     const turnstileStatus = document.getElementById('turnstile-status');
@@ -525,6 +528,7 @@
         clearTimeout(loadTimeout);
         turnstileToken = undefined;
         authButton.disabled = true;
+        pinControls.hidden = true;
         console.error('Turnstile:', code);
         const detail = typeof code === 'string' ? ' (' + code + ')' : '';
         setTurnstileStatus('No se pudo completar la verificación de seguridad' + detail + '. Recarga la página.');
@@ -544,10 +548,12 @@
               turnstileContainer.hidden = true;
               authButton.disabled = authenticating;
               setTurnstileStatus('');
+              if (!authenticating) showPinControls();
             },
             'expired-callback': () => {
               turnstileToken = undefined;
               authButton.disabled = true;
+              pinControls.hidden = true;
               turnstileContainer.hidden = false;
               setTurnstileStatus('Renovando la verificación de seguridad…');
             },
@@ -624,6 +630,7 @@
         authenticating = false;
         if (turnstileSiteKey && !authenticated && turnstileWidget !== undefined) {
           turnstileToken = undefined;
+          pinControls.hidden = true;
           setTurnstileStatus('Verificando seguridad…');
           turnstileContainer.hidden = false;
           window.turnstile.reset(turnstileWidget);
@@ -637,14 +644,19 @@
     const backgroundMusic = document.getElementById('background-music');
     const welcomeScreen = document.getElementById('welcome-screen');
     const welcomeButton = document.getElementById('welcome-enter');
+    function showPinControls() {
+      pinControls.hidden = false;
+      pinInput.focus({preventScroll: true});
+    }
+
     welcomeButton.focus({preventScroll:true});
     welcomeButton.addEventListener('click', () => {
       backgroundMusic.play().catch(handleMusicPlaybackError);
       welcomeButton.hidden = true;
       authForm.hidden = false;
       if (turnstileSiteKey) loadTurnstile();
+      else showPinControls();
       if (!invitationToken) authStatus.textContent = 'Este enlace no incluye un token de invitación válido.';
-      pinInput.focus({preventScroll: true});
     });
     function handleMusicPlaybackError(error) {
       if (error.name === 'NotAllowedError') {
