@@ -66,6 +66,38 @@ Wrangler and redeploy Render. Verify `/`, `/host/check-in`, and `/api/health`
 on the Worker origin. Then test PIN login, RSVP and QR check-in with a
 synthetic guest.
 
+### Protect the public deployment
+
+1. In Cloudflare Turnstile, create a **Managed** widget for the exact public
+   Worker hostname. Set the public site key as `TURNSTILE_SITE_KEY` when
+   building the frontend. Turnstile appears on the guest PIN form.
+2. Generate a shared credential with `openssl rand -hex 32`. Save it as
+   `WORKER_ORIGIN_TOKEN` in the Worker's secret settings. Deploy the Worker
+   and verify it can reach Render before enabling the same setting on Render.
+3. On Render, add the same `WORKER_ORIGIN_TOKEN` and the widget's private
+   `TURNSTILE_SECRET`. Keep `PUBLIC_BASE_URL` set to the exact frontend
+   origin and redeploy. Render verifies the Turnstile action and hostname
+   before checking the PIN. Direct API calls require the Worker credential.
+   `GET /api/health` remains public for health checks.
+
+Local development can leave these settings unset. To verify the deployed
+configuration, check that direct Render requests to `/api/event` get HTTP 403,
+that the same path through Cloudflare returns JSON, and that a synthetic guest
+can log in through the widget and complete RSVP and check-in.
+
+### Deploy Cloudflare with GitHub Actions
+
+Set the GitHub Actions secret `CLOUDFLARE_API_TOKEN` to a token with Workers
+deploy permission for the account. Add the repository variables
+`CLOUDFLARE_ACCOUNT_ID`, `API_ORIGIN` (the HTTPS Render origin without a
+trailing slash), and `TURNSTILE_SITE_KEY`. The Worker secret and Render
+environment secrets are configured directly on their respective platforms.
+
+The Cloudflare workflow runs on pushes to `main` that change the active pages,
+assets, or Worker configuration. Both release workflows also support manual
+dispatch. See the [Apps Script setup](gas/rsvp/README.md#deploy-with-github-actions)
+for its credentials and existing deployment ID.
+
 ## Event details and calendar
 
 Configure each ceremony separately before starting Node.

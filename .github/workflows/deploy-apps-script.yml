@@ -1,0 +1,48 @@
+name: Deploy Apps Script
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'gas/rsvp/*.gs'
+      - 'gas/rsvp/appsscript.json'
+      - '.github/workflows/deploy-apps-script.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-apps-script
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Check Apps Script syntax
+        working-directory: gas/rsvp
+        run: node --check < Code.gs
+      - name: Update the existing deployment
+        working-directory: gas/rsvp
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID }}
+          GAS_DEPLOYMENT_ID: ${{ vars.GAS_DEPLOYMENT_ID }}
+        run: |
+          : "${CLASPRC_JSON:?Set the CLASPRC_JSON secret}"
+          : "${GAS_SCRIPT_ID:?Set the GAS_SCRIPT_ID repository variable}"
+          : "${GAS_DEPLOYMENT_ID:?Set the GAS_DEPLOYMENT_ID repository variable}"
+          umask 077
+          trap 'rm -f .clasp.json "${RUNNER_TEMP}/invite-clasprc.json"' EXIT
+          printf '%s' "$CLASPRC_JSON" > "${RUNNER_TEMP}/invite-clasprc.json"
+          node -e 'process.stdout.write(JSON.stringify({scriptId: process.env.GAS_SCRIPT_ID, rootDir: "."}))' > .clasp.json
+          unset CLASPRC_JSON
+          npx --yes --package @google/clasp@3.4.1 clasp --auth "${RUNNER_TEMP}/invite-clasprc.json" push --force
+          npx --yes --package @google/clasp@3.4.1 clasp --auth "${RUNNER_TEMP}/invite-clasprc.json" update-deployment "$GAS_DEPLOYMENT_ID"

@@ -9,3 +9,7 @@ node_modules/
 
 /frontend/cloudflare/dist/
 /frontend/cloudflare/.wrangler/
+.clasp.json
+.clasprc.json
+.dev.vars
+.dev.vars.*

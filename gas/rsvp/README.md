@@ -75,3 +75,18 @@ last valid in-memory roster. `SESSION_SECRET` and `HOST_ACCESS_CODE` must be con
 serves the invitation and API from the same origin, binds to `0.0.0.0`, and uses
 the host-provided `PORT`. Set `NODE_ENV=production` and deploy it to a publicly
 reachable HTTPS host; Apps Script stores RSVP and check-in records.
+
+## Deploy with GitHub Actions
+
+Enable the Apps Script API in the deploying Google account and authenticate
+with `clasp login` as the owner of the existing Web App deployment. In GitHub
+Actions, add `CLASPRC_JSON` as a secret containing the resulting
+`~/.clasprc.json`. Add `GAS_SCRIPT_ID` and `GAS_DEPLOYMENT_ID` as repository
+variables. The script ID comes from Project Settings. The deployment ID comes
+from Manage deployments and identifies the existing `/exec` endpoint.
+
+The workflow pushes the source and manifest in this directory to the script
+project and updates the existing deployment. Bring any additional files or
+manifest settings from the editor into this directory before the first run.
+The workflow leaves the spreadsheet contents and Script Properties in Google.
+It runs for matching pushes to `main` and supports manual dispatch.
