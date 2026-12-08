@@ -299,6 +299,7 @@ function createInvitationServer(options = {}) {
   const authLog = options.authLog || DEFAULT_AUTH_LOG;
   const checkinEventsFile = options.checkinEventsFile || DEFAULT_CHECKIN_EVENTS_FILE;
   const staticRoot = options.staticRoot || FRONTEND_ROOT;
+  const apiOnly = options.apiOnly ?? process.env.API_ONLY === 'true';
   const hostAccessCode = options.hostAccessCode ?? process.env.HOST_ACCESS_CODE ?? '';
   const configuredPublicBaseUrl = options.publicBaseUrl ?? process.env.PUBLIC_BASE_URL ?? '';
   if (typeof hostAccessCode !== 'string' ||
@@ -731,9 +732,7 @@ function createInvitationServer(options = {}) {
         return;
       }
 
-      if (url.pathname === '/api/auth' || url.pathname === '/api/rsvp' ||
-          url.pathname === '/api/health' || url.pathname === '/api' ||
-          url.pathname.startsWith('/api/')) {
+      if (apiOnly || url.pathname === '/api' || url.pathname.startsWith('/api/')) {
         sendJson(res, 404, {error: 'No encontrado.'});
         return;
       }
@@ -805,7 +804,8 @@ if (require.main === module) {
     server.listen(port, host, () => {
       const address = server.address();
       const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host;
-      console.log(`Invitación disponible en http://${displayHost}:${address.port}/index-canva.html`);
+      const entryPath = process.env.API_ONLY === 'true' ? '/api/health' : '/index-canva.html';
+      console.log(`Servidor disponible en http://${displayHost}:${address.port}${entryPath}`);
     });
   }).catch((error) => {
     console.error('No se pudo iniciar la API:', error.message);

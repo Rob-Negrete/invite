@@ -39,6 +39,17 @@ data use the local files under `api/data/`. Configure the Google Apps Script
 integration and production environment variables as described in
 [`gas/rsvp/README.md`](./gas/rsvp/README.md).
 
+## Deploy the API separately
+
+Set `API_ONLY=true` on Render to serve the `/api/*` endpoints without exposing
+the invitation pages or static assets. Keep `/api/health` as the health check.
+Use the repository root for the build because the API can read local map images
+when generating passes.
+
+Set `PUBLIC_BASE_URL` to the public frontend origin for check-in QR links.
+The Cloudflare Worker must serve both pages and forward `/api/*` to Render.
+Enable API-only mode once the frontend is available at that origin.
+
 ## Event details and calendar
 
 Configure each ceremony separately before starting Node.

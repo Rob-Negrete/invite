@@ -681,3 +681,19 @@ test('does not expose invitation data files or server modules through the public
   assert.equal(portrait.status, 200);
   assert.equal(portrait.headers.get('content-type'), 'image/jpeg');
 });
+
+test('serves API endpoints without exposing frontend files in API-only mode', async () => {
+  const server = createInvitationServer({guests, apiOnly: true});
+  fixture.extraServers.push(server);
+  await listen(server);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const health = await fetch(`${base}/api/health`);
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), {ok: true});
+  for (const route of ['/', '/index-canva.html', '/host/check-in', '/assets/images/watercolor-portrait.JPG']) {
+    const response = await fetch(base + route);
+    assert.equal(response.status, 404, route);
+    await response.json();
+  }
+});
