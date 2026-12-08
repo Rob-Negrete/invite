@@ -30,7 +30,7 @@
     button:focus-visible,a:focus-visible,video:focus-visible{outline:3px solid var(--gold);outline-offset:4px}
     .welcome-screen{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;overflow-y:auto;padding:24px;background:radial-gradient(ellipse at 50% 34%,#641a32 0%,var(--wine-dark) 72%);text-align:center;transition:opacity .7s ease,visibility 0s linear 1.35s}
     .welcome-screen.is-opening{opacity:0;visibility:hidden;pointer-events:none}
-    .welcome-content{width:min(100%,520px)}
+    .welcome-content{width:min(100%,520px);align-self:safe center}
     .welcome-envelope{position:relative;width:min(78vw,310px);height:190px;margin:0 auto 36px;perspective:900px;filter:drop-shadow(0 22px 30px #12060a80)}
     .welcome-envelope{background:linear-gradient(145deg,#8b3047,#5c1028);border:1px solid rgba(229,200,142,.65);border-radius:5px}
     .envelope-letter{position:absolute;z-index:1;left:11%;right:11%;bottom:9%;height:88%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#f8eee2;color:var(--wine-dark);font:italic 18px "Playfair Display",serif;transition:transform .75s ease,opacity .55s ease}
@@ -54,6 +54,7 @@
     .welcome-pin-form input{width:100%;padding:14px;border:1px solid #d9ba8288;border-radius:2px;background:#3d0a1b;color:var(--cream);font:inherit;letter-spacing:.3em;text-align:center}
     .welcome-pin-form input:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
     .welcome-pin-form button{width:100%;margin-top:12px}
+    #guest-turnstile:not([hidden]){margin-top:12px}
     .auth-status{min-height:1.5em;margin:12px 0 0;color:var(--gold);font-size:13px;line-height:1.5;text-align:center}
     .rsvp-readonly{max-width:630px;margin:25px auto 0;padding:24px;border:1px solid #d9ba8288;color:var(--gold);line-height:1.7;text-align:center}
     .hero{position:relative;min-height:760px;height:100vh;max-height:1050px;display:flex;align-items:center;justify-content:center;overflow:hidden;text-align:center;background:#320914}
@@ -160,10 +161,10 @@
     <form id="pin-form" class="welcome-pin-form" data-turnstile-sitekey="" hidden>
      <label for="pin-input">Escribe los últimos 4 dígitos de tu teléfono</label>
      <input id="pin-input" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
-     <div id="guest-turnstile"></div>
-     <p id="turnstile-status" class="auth-status" role="status" hidden></p>
      <button class="welcome-enter" type="submit">Continuar <i data-lucide="arrow-right"></i></button>
      <p id="auth-status" class="auth-status" role="status" aria-live="polite"></p>
+     <div id="guest-turnstile" hidden></div>
+     <p id="turnstile-status" class="auth-status" role="status" hidden></p>
     </form>
    </div>
   </div>
@@ -505,6 +506,7 @@
     const turnstileSiteKey = authForm.dataset.turnstileSitekey;
     const turnstileError = 'Completa la verificación de seguridad e inténtalo de nuevo.';
     const authButton = authForm.querySelector('button[type="submit"]');
+    const turnstileContainer = document.getElementById('guest-turnstile');
     const turnstileStatus = document.getElementById('turnstile-status');
     let turnstileWidget;
     let turnstileToken;
@@ -531,19 +533,22 @@
       window.onGuestTurnstileLoad = () => {
         clearTimeout(loadTimeout);
         try {
-          turnstileWidget = window.turnstile.render('#guest-turnstile', {
+          turnstileContainer.hidden = false;
+          turnstileWidget = window.turnstile.render(turnstileContainer, {
             sitekey: turnstileSiteKey,
             action: 'guest_login',
             size: 'flexible',
             appearance: 'always',
             callback: (token) => {
               turnstileToken = token;
+              turnstileContainer.hidden = true;
               authButton.disabled = authenticating;
               setTurnstileStatus('');
             },
             'expired-callback': () => {
               turnstileToken = undefined;
               authButton.disabled = true;
+              turnstileContainer.hidden = false;
               setTurnstileStatus('Renovando la verificación de seguridad…');
             },
             'error-callback': (code) => showError(String(code)),
@@ -620,6 +625,7 @@
         if (turnstileSiteKey && !authenticated && turnstileWidget !== undefined) {
           turnstileToken = undefined;
           setTurnstileStatus('Verificando seguridad…');
+          turnstileContainer.hidden = false;
           window.turnstile.reset(turnstileWidget);
         }
         authButton.disabled = Boolean(turnstileSiteKey && !turnstileToken);
