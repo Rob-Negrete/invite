@@ -57,6 +57,7 @@ async function createFixture() {
     authLog,
     checkinEventsFile,
     hostAccessCode: 'test-host-access-code',
+    eventEnvironment: {},
     staticRoot: FRONTEND_ROOT
   });
   await listen(server);
@@ -182,6 +183,7 @@ test('authenticates, enforces companion limits, and persists one RSVP', async ()
   const savedResponse = await saved.json();
   assert.equal(savedResponse.ok, true);
   assert.match(savedResponse.checkin_qr, /^data:image\/png;base64,/);
+  assert.equal(savedResponse.party_size, 3);
 
   const duplicate = await postJson(`${fixture.url}/api/rsvp`, {
     attendance: 'Sí, asistiré',
@@ -196,6 +198,7 @@ test('authenticates, enforces companion limits, and persists one RSVP', async ()
   const confirmedResponse = await secondAuth.json();
   assert.equal(confirmedResponse.confirmed, true);
   assert.match(confirmedResponse.checkin_qr, /^data:image\/png;base64,/);
+  assert.equal(confirmedResponse.party_size, savedResponse.party_size);
   const savedData = JSON.parse(await fs.readFile(fixture.rsvpFile, 'utf8'));
   const tokenFingerprint = crypto.createHash('sha256').update(guests[0].token).digest('hex');
   const savedRecord = savedData[tokenFingerprint];
@@ -253,6 +256,60 @@ test('does not create a check-in QR when the guest declines', async () => {
   const confirmed = await secondAuth.json();
   assert.equal(confirmed.confirmed, true);
   assert.equal(Object.hasOwn(confirmed, 'checkin_qr'), false);
+});
+
+test('serves separate calendar entries for the mass and reception', async () => {
+  const event = await fetch(`${fixture.url}/api/event`);
+  const pendingDetails = await event.json();
+  assert.equal(pendingDetails.calendar_available, false);
+  assert.ok(pendingDetails.ceremonies.every(({maps_qr}) => maps_qr === ''));
+  const unavailable = await fetch(`${fixture.url}/api/event/calendar`);
+  assert.equal(unavailable.status, 404);
+
+  const server = createInvitationServer({
+    dataFile: fixture.dataFile,
+    eventEnvironment: {
+      MASS_START: '2027-02-13T17:00:00-06:00',
+      MASS_LOCATION: 'Parroquia de Prueba, Morelia',
+      MASS_MAPS_URL: 'https://maps.google.com/?q=Parroquia',
+      MASS_MAP_IMAGE: '/assets/images/mass-map.png',
+      RECEPTION_START: '2027-02-13T19:30:00-06:00',
+      RECEPTION_LOCATION: 'Salón de Prueba, Morelia',
+      RECEPTION_MAPS_URL: 'https://maps.google.com/?q=Morelia'
+    }
+  });
+  fixture.extraServers.push(server);
+  await listen(server);
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const configuredEvent = await fetch(`${url}/api/event`);
+  const details = await configuredEvent.json();
+  assert.equal(details.calendar_available, true);
+  assert.equal(details.ceremonies[0].map_image, '/assets/images/mass-map.png');
+  assert.equal(details.ceremonies[1].map_image, '');
+  const [massQr, receptionQr] = details.ceremonies.map(({maps_qr}) => maps_qr);
+  assert.match(massQr, /^data:image\/png;base64,/);
+  assert.match(receptionQr, /^data:image\/png;base64,/);
+  assert.notEqual(massQr, receptionQr);
+  assert.deepEqual(details.ceremonies.map(({id, location}) => [id, location]), [
+    ['mass', 'Parroquia de Prueba, Morelia'],
+    ['reception', 'Salón de Prueba, Morelia']
+  ]);
+  const calendar = await fetch(`${url}/api/event/calendar`);
+  assert.equal(calendar.status, 200);
+  assert.match(calendar.headers.get('content-type'), /^text\/calendar/);
+  assert.match(calendar.headers.get('content-disposition'), /lorelai-xv\.ics/);
+  const body = await calendar.text();
+  const entries = [...body.matchAll(/BEGIN:VEVENT\r\n([\s\S]*?)END:VEVENT/g)]
+    .map(([, entry]) => entry);
+  assert.equal(entries.length, 2);
+  assert.ok(entries[0].includes('UID:lorelai-xv-mass@xv-invite\r\n'));
+  assert.ok(entries[0].includes('DTSTART:20270213T230000Z\r\n'));
+  assert.ok(entries[0].includes('LOCATION:Parroquia de Prueba\\, Morelia\r\n'));
+  assert.ok(entries[0].includes('URL:https://maps.google.com/?q=Parroquia\r\n'));
+  assert.ok(entries[1].includes('UID:lorelai-xv@xv-invite\r\n'));
+  assert.ok(entries[1].includes('DTSTART:20270214T013000Z\r\n'));
+  assert.ok(entries[1].includes('LOCATION:Salón de Prueba\\, Morelia\r\n'));
+  assert.ok(entries[1].includes('URL:https://maps.google.com/?q=Morelia\r\n'));
 });
 
 test('protects hostess check-in, counts group entries, and records manual reentries', async () => {

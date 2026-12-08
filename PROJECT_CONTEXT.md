@@ -2,7 +2,7 @@
 
 ## Scope and entry points
 
-XV Invite is a guest-specific quinceañera invitation, RSVP form, and event check-in tool. The CommonJS Node HTTP server serves both active HTML pages, media, and the same-origin JSON API. The pages use inline JavaScript and CSS. The invitation uses Leaflet with OpenStreetMap tiles and plays background music in response to user interaction.
+XV Invite is a guest-specific quinceañera invitation, RSVP form, and event check-in tool. The CommonJS Node HTTP server serves both active HTML pages, media, and the same-origin JSON API. The pages use inline JavaScript and CSS. The invitation shows separate mass and reception details with directions links when configured, and plays background music in response to user interaction.
 
 | Area | Start here |
 | --- | --- |

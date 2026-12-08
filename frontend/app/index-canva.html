@@ -12,8 +12,6 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400;1,500&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lucide@0.577.0/dist/umd/lucide.min.js"></script>
   <style>
     :root{--wine:#590d24;--wine-dark:#350713;--wine-light:#79223c;--black:#160e12;--gold:#e5c88e;--cream:#f9ede9}
@@ -85,7 +83,7 @@
     .intro h2 em,.section-title em{color:var(--gold);font-weight:400}
     .intro p{max-width:665px;margin:0 auto;color:#ead5d6;line-height:1.9;font-size:16px}
     .details{background:var(--wine);text-align:center}
-    .detail-grid{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid #ffffff30;border-bottom:1px solid #ffffff30;margin-top:48px}
+    .detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid #ffffff30;border-bottom:1px solid #ffffff30;margin-top:48px}
     .detail{padding:38px 25px}
     .detail+.detail{border-left:1px solid #ffffff30}
     .detail svg{color:var(--gold);width:27px;height:27px;margin-bottom:16px}
@@ -95,11 +93,6 @@
     .media-layout{display:grid;grid-template-columns:.8fr 1.2fr;align-items:center;gap:70px}
     .portrait-frame{width:fit-content;max-width:100%;margin-inline:auto;padding:10px;border:1px solid #d9ba8266;background:#1c0a10;box-shadow:20px 20px 0 #590d24}
     .portrait-frame img{display:block;width:auto;max-width:100%;height:auto;max-height:78vh;object-fit:contain}
-    .location{background:var(--wine);text-align:center}
-    .location .section-title{margin-bottom:14px}
-    .location-copy{max-width:600px;margin:0 auto 36px;color:#eed8dc;line-height:1.8}
-    #map{height:390px;width:100%;border:8px solid #751b36;box-shadow:0 20px 45px #27051255;text-align:left}
-    .map-note{font-size:12px;color:#e5c5cb;margin-top:16px}
     .gifts{background:var(--wine-dark);text-align:center}
     .gift-intro{color:#e5cbd0;line-height:1.8;max-width:600px;margin:0 auto 38px}
     .gift-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;text-align:left}
@@ -123,6 +116,10 @@
     .rsvp-ticket h3{margin:0 0 12px;color:var(--gold);font:italic 400 26px "Playfair Display",serif}
     .rsvp-ticket img{display:block;width:min(100%,280px);height:auto;margin:18px auto;background:#fff}
     .rsvp-ticket p{color:var(--cream);line-height:1.7}
+    .ticket-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+    .ticket-actions a[hidden],.detail [data-directions][hidden]{display:none}
+    .ticket-actions a{padding:10px 14px;border:1px solid var(--gold);border-radius:999px;color:var(--gold)}
+    .ticket-actions #save-ticket{background:var(--gold);color:var(--wine-dark)}
     .rsvp-greeting{font:italic 400 clamp(23px,3vw,32px) "Playfair Display",serif;color:var(--gold);margin:0 0 26px;line-height:1.4}
     .rsvp-submit{background:var(--gold);color:var(--wine-dark);border:1px solid var(--gold);padding:16px 25px;text-transform:uppercase;letter-spacing:.13em;font-size:12px;font-weight:700;cursor:pointer}
     .rsvp-submit:hover{background:transparent;color:var(--gold)}
@@ -135,7 +132,7 @@
     .signature{font:italic 400 36px "Playfair Display",serif;color:var(--gold);margin-top:30px}
     footer{background:var(--black);padding:28px;text-align:center;color:#cbaeb3;font-size:12px;letter-spacing:.1em}
     @keyframes rise{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:translateY(0)}}
-    @media(max-width:760px){.topbar{padding:20px}.nav-links a{display:none}.hero{min-height:680px;height:90vh}.hero h1{font-size:clamp(65px,15vw,105px)}.section{padding:75px 22px}.detail-grid,.gift-grid,.media-layout{grid-template-columns:1fr}.detail+.detail{border-left:0;border-top:1px solid #ffffff30}.detail{padding:27px}.media-layout{gap:35px}.portrait-frame{box-shadow:10px 10px 0 #590d24}#map{height:330px}}
+    @media(max-width:760px){.topbar{padding:20px}.nav-links a{display:none}.hero{min-height:680px;height:90vh}.hero h1{font-size:clamp(65px,15vw,105px)}.section{padding:75px 22px}.detail-grid,.gift-grid,.media-layout{grid-template-columns:1fr}.detail+.detail{border-left:0;border-top:1px solid #ffffff30}.detail{padding:27px}.media-layout{gap:35px}.portrait-frame{box-shadow:10px 10px 0 #590d24}}
     @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.hero-content{animation:none}.gift-card{transition:none}.welcome-screen,.envelope-letter,.envelope-flap,.envelope-seal{transition:none}}
   </style>
   <script src="/_sdk/e746cd90acb29547.data_sdk.js" type="text/javascript" integrity="sha512-3qg4XrnZ+DHHDqlfl9H5WIpC33Y0S2tniEmR2WjUlfD0LjLsPUhmnfEw6Ya65LbFfP2jz4d/te/E5XB/7dAWew=="></script>
@@ -171,7 +168,7 @@
   <header class="topbar canva-header" inert>
    <a class="brand canva-link" href="#inicio" aria-label="Volver al inicio">L.</a>
    <nav class="nav-links canva-menu" aria-label="Navegación principal">
-    <a class="canva-link" href="#detalles">Detalles</a> <a class="canva-link" href="#retrato">Retrato</a> <a class="canva-link" href="#ubicacion">Ubicación</a> <a class="canva-link" href="#regalos">Regalos</a> <a class="canva-link" href="#confirmacion">Confirmar</a>
+    <a class="canva-link" href="#detalles">Detalles</a> <a class="canva-link" href="#retrato">Retrato</a> <a class="canva-link" href="#regalos">Regalos</a> <a class="canva-link" href="#confirmacion">Confirmar</a>
    </nav>
    <button id="music-toggle" class="music-button canva-button" type="button" aria-pressed="false"><i data-lucide="music-2"></i><span id="music-label">Activar música</span></button>
   </header>
@@ -202,20 +199,19 @@
      <div class="eyebrow canva-text">Reserva la ilusión</div>
      <h2 id="details-title" class="section-title">El gran <em>día</em></h2>
      <div class="detail-grid">
-      <article class="detail canva-card">
-       <i data-lucide="calendar-days"></i>
-       <h3>Fecha</h3>
-       <p>Próximamente</p>
+      <article id="event-mass" class="detail canva-card">
+       <i data-lucide="church"></i>
+       <h3>Misa</h3>
+       <p data-schedule>Fecha y hora por confirmar</p>
+       <p data-location>Lugar por anunciar</p>
+       <a data-directions class="outline-cta" target="_blank" rel="noopener noreferrer" hidden>Cómo llegar a la misa</a>
       </article>
-      <article class="detail canva-card">
-       <i data-lucide="clock-3"></i>
-       <h3>Hora</h3>
-       <p>Por confirmar</p>
-      </article>
-      <article class="detail canva-card">
+      <article id="event-reception" class="detail canva-card">
        <i data-lucide="map-pin"></i>
-       <h3>Lugar</h3>
-       <p>Por anunciar</p>
+       <h3>Recepción</h3>
+       <p data-schedule>Fecha y hora por confirmar</p>
+       <p data-location>Lugar por anunciar</p>
+       <a data-directions class="outline-cta" target="_blank" rel="noopener noreferrer" hidden>Cómo llegar a la recepción</a>
       </article>
      </div>
     </div>
@@ -228,15 +224,6 @@
      <div class="portrait-frame">
       <img src="/assets/images/watercolor-portrait.JPG" alt="Retrato en acuarela de Lorelai con detalles florales de colores" loading="lazy">
      </div>
-    </div>
-   </section>
-   <section id="ubicacion" class="section location canva-section" aria-labelledby="location-title">
-    <div class="inner">
-     <div class="eyebrow canva-text">Nos encontraremos pronto</div>
-     <h2 id="location-title" class="section-title">El lugar de la <em>celebración</em></h2>
-     <p class="location-copy canva-text">La dirección del festejo se compartirá cuando esté confirmada.</p>
-     <div id="map" class="canva-panel" role="application" aria-label="Mapa interactivo de referencia"></div>
-     <p class="map-note canva-text">Mapa ilustrativo; no indica la ubicación del evento.</p>
     </div>
    </section>
    <section id="regalos" class="section gifts canva-section" aria-labelledby="gifts-title">
@@ -284,7 +271,12 @@
       <h3>Tu pase digital</h3>
       <p>Presenta este QR a la hostess al llegar. Es un pase grupal; el equipo registrará cuántas personas ingresan.</p>
       <img id="rsvp-ticket-qr" alt="Código QR grupal para registrar la entrada al evento">
-      <p>Conserva este enlace para volver a consultar la invitación.</p>
+      <p id="ticket-party"></p>
+      <div class="ticket-actions">
+       <a id="save-ticket" download="pase-lorelai-xv.png" hidden>Guardar pase</a>
+       <a id="ticket-calendar" href="/api/event/calendar" download="lorelai-xv.ics" hidden>Agregar al calendario</a>
+       <a href="#detalles">Horarios y ubicaciones</a>
+      </div>
      </div>
     </div>
    </section>
@@ -321,12 +313,68 @@
     const personalPass = document.getElementById('personal-pass');
     const rsvpTicket = document.getElementById('rsvp-ticket');
     const rsvpTicketQr = document.getElementById('rsvp-ticket-qr');
+    const ticketParty = document.getElementById('ticket-party');
+    const saveTicket = document.getElementById('save-ticket');
+    const ticketCalendar = document.getElementById('ticket-calendar');
+    const ceremonyCards = [...document.querySelectorAll('#detalles .detail')];
+    let eventDetails = {};
+    const ceremonyMaps = new Map();
+    const ceremonyMapQrs = new Map();
+    let pendingMapImages = 1;
+
+    function loadPassImage(source, images, cardId) {
+      if (!source) return;
+
+      const image = new Image();
+      pendingMapImages += 1;
+      image.addEventListener('load', () => {
+        images.set(cardId, image);
+        pendingMapImages -= 1;
+        prepareTicketDownload();
+      });
+      image.addEventListener('error', () => {
+        pendingMapImages -= 1;
+        prepareTicketDownload();
+      });
+      image.src = source;
+    }
+
+    fetch('/api/event')
+      .then((response) => {
+        if (!response.ok) throw new Error('Could not load event details.');
+        return response.json();
+      })
+      .then((details) => {
+        eventDetails = details;
+        for (const ceremony of details.ceremonies) {
+          const card = document.getElementById(`event-${ceremony.id}`);
+          if (ceremony.date) {
+            card.querySelector('[data-schedule]').textContent = `${ceremony.date} · ${ceremony.time}`;
+          }
+          if (ceremony.location) card.querySelector('[data-location]').textContent = ceremony.location;
+          loadPassImage(ceremony.map_image, ceremonyMaps, card.id);
+          loadPassImage(ceremony.maps_qr, ceremonyMapQrs, card.id);
+          if (ceremony.maps_url) {
+            const directions = card.querySelector('[data-directions]');
+            directions.href = ceremony.maps_url;
+            directions.hidden = false;
+          }
+        }
+        ticketCalendar.hidden = !details.calendar_available;
+      })
+      .catch((error) => console.error(error))
+      .finally(() => {
+        pendingMapImages -= 1;
+        prepareTicketDownload();
+      });
+    rsvpTicketQr.addEventListener('load', prepareTicketDownload);
     const rsvpStatus = document.getElementById('rsvp-status');
     const rsvpIntro = document.querySelector('.rsvp-intro');
     const authForm = document.getElementById('pin-form');
     const pinInput = document.getElementById('pin-input');
     const authStatus = document.getElementById('auth-status');
     const authError = 'Parece que tenemos un problema con la plataforma, por favor comunícate con los organizadores para ayudarte a resolverlo.';
+    let guestName = '';
     let guestMaxCompanions = 0;
     let hasPersonalPass = false;
     let authenticated = false;
@@ -340,10 +388,75 @@
       }));
     }
 
-    function showCheckinQr(dataUrl) {
+    function prepareTicketDownload() {
+      if (pendingMapImages || !rsvpTicketQr.complete || !rsvpTicketQr.naturalWidth) return;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 840;
+      canvas.height = 1290 + ceremonyMaps.size * 364 + ceremonyMapQrs.size * 326;
+      const context = canvas.getContext('2d');
+      if (!context) return;
+      context.fillStyle = '#fffaf1';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = '#511c32';
+      context.fillRect(0, 0, canvas.width, 255);
+      context.textAlign = 'center';
+      context.fillStyle = '#fffaf1';
+      context.font = '48px Georgia, serif';
+      context.fillText('Pase Digital', 420, 70, 744);
+      context.font = '28px system-ui, sans-serif';
+      context.fillText(eventDetails.title || 'Los quince de Lorelai', 420, 112, 744);
+      context.font = 'bold 36px system-ui, sans-serif';
+      context.fillText(guestName, 420, 170, 744);
+      context.font = '30px system-ui, sans-serif';
+      context.fillText(ticketParty.textContent, 420, 218, 744);
+
+      context.fillStyle = '#511c32';
+      context.font = 'bold 30px system-ui, sans-serif';
+      context.fillText('QR pase', 420, 300, 744);
+      context.imageSmoothingEnabled = false;
+      context.fillStyle = '#fff';
+      context.fillRect(116, 322, 608, 608);
+      context.drawImage(rsvpTicketQr, 140, 346, 560, 560);
+
+      context.fillStyle = '#511c32';
+      context.font = '30px system-ui, sans-serif';
+      let top = 978;
+      for (const card of ceremonyCards) {
+        context.font = 'bold 32px system-ui, sans-serif';
+        context.fillText(card.querySelector('h3').textContent, 420, top, 744);
+        context.font = '28px system-ui, sans-serif';
+        context.fillText(card.querySelector('[data-schedule]').textContent, 420, top + 42, 744);
+        context.fillText(card.querySelector('[data-location]').textContent, 420, top + 82, 744);
+        const map = ceremonyMaps.get(card.id);
+        if (map) {
+          const scale = Math.min(744 / map.naturalWidth, 340 / map.naturalHeight);
+          const width = map.naturalWidth * scale;
+          const height = map.naturalHeight * scale;
+          context.imageSmoothingEnabled = true;
+          context.drawImage(map, (canvas.width - width) / 2, top + 106, width, height);
+          top += 364;
+        }
+        const mapQr = ceremonyMapQrs.get(card.id);
+        if (mapQr) {
+          const label = card.id === 'event-mass' ? 'QR mapa de la misa' : 'QR mapa de la recepción';
+          context.fillText(label, 420, top + 126, 744);
+          context.imageSmoothingEnabled = false;
+          context.drawImage(mapQr, 280, top + 146, 280, 280);
+          top += 326;
+        }
+        top += 152;
+      }
+
+      saveTicket.href = canvas.toDataURL('image/png');
+      saveTicket.hidden = false;
+    }
+
+    function showCheckinQr(dataUrl, partySize) {
       if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) {
         throw new Error('No se pudo generar el pase digital. Vuelve a abrir la invitación para intentarlo de nuevo.');
       }
+      ticketParty.textContent = partySize === 1 ? 'Pase Individual' : `${partySize} personas`;
       rsvpTicketQr.src = dataUrl;
       rsvpTicket.hidden = false;
     }
@@ -376,7 +489,7 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'No se pudo registrar la respuesta.');
         rsvpStatus.textContent = '¡Gracias! Tu respuesta quedó registrada.';
-        if (attending.value === 'Sí, asistiré') showCheckinQr(result.checkin_qr);
+        if (attending.value === 'Sí, asistiré') showCheckinQr(result.checkin_qr, result.party_size);
         rsvpForm.reset();
         companions.value = '0';
       } catch (error) {
@@ -412,9 +525,10 @@
       try {
         const result = await authenticate(pinInput.value);
         authenticated = true;
+        guestName = result.guest.guest;
         guestMaxCompanions = result.guest.max_companions;
         hasPersonalPass = guestMaxCompanions === 0 || result.guest.type === 'INDIVIDUAL';
-        greeting.textContent = `${result.guest.guest}, celebra conmigo mis quince años.`;
+        greeting.textContent = `${guestName}, celebra conmigo mis quince años.`;
         companionsControl.hidden = hasPersonalPass;
         personalPass.hidden = !hasPersonalPass;
         if (!hasPersonalPass) setCompanionOptions(guestMaxCompanions);
@@ -423,7 +537,7 @@
           rsvpForm.hidden = true;
           rsvpIntro.textContent = 'Tu asistencia ya fue confirmada previamente, gracias por acompañarme.';
           rsvpIntro.classList.add('rsvp-readonly');
-          if (result.checkin_qr) showCheckinQr(result.checkin_qr);
+          if (result.checkin_qr) showCheckinQr(result.checkin_qr, result.party_size);
         }
 
         const welcomeScreen = document.getElementById('welcome-screen');
@@ -443,13 +557,6 @@
         button.disabled = false;
       }
     });
-
-    const map = L.map('map', {scrollWheelZoom:false}).setView([19.700036,-101.191029], 17);
-    map.attributionControl.setPrefix(false);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom:19,
-      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
-    }).addTo(map);
 
     const musicButton = document.getElementById('music-toggle');
     const musicLabel = document.getElementById('music-label');

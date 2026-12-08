@@ -4,6 +4,7 @@ const fsp = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
 const QRCode = require('qrcode');
+const {createEventDetails} = require('./event-details');
 const {
   AUTH_ERROR,
   SESSION_COOKIE,
@@ -292,6 +293,7 @@ async function serveStatic(req, res, pathname, staticRoot) {
 }
 
 function createInvitationServer(options = {}) {
+  const {event, calendar} = createEventDetails(options.eventEnvironment);
   const dataFile = options.dataFile || DEFAULT_DATA_FILE;
   const rsvpFile = options.rsvpFile || DEFAULT_RSVP_FILE;
   const authLog = options.authLog || DEFAULT_AUTH_LOG;
@@ -508,6 +510,27 @@ function createInvitationServer(options = {}) {
         return;
       }
 
+      if (url.pathname === '/api/event' && req.method === 'GET') {
+        const ceremonies = await Promise.all(event.ceremonies.map(async (ceremony) => ({
+          ...ceremony,
+          maps_qr: ceremony.maps_url
+            ? await QRCode.toDataURL(ceremony.maps_url, {errorCorrectionLevel: 'M', margin: 4, width: 280})
+            : ''
+        })));
+        sendJson(res, 200, {...event, ceremonies});
+        return;
+      }
+
+      if (url.pathname === '/api/event/calendar' && req.method === 'GET' && event.calendar_available) {
+        res.writeHead(200, {
+          'Content-Type': 'text/calendar; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="lorelai-xv.ics"',
+          'Cache-Control': 'no-store'
+        });
+        res.end(calendar());
+        return;
+      }
+
       if (url.pathname === '/api/auth' && req.method === 'POST') {
         if (!isSameOrigin(req)) {
           sendJson(res, 403, {error: 'Origen no permitido.'});
@@ -541,7 +564,7 @@ function createInvitationServer(options = {}) {
             type: guest.type
           },
           confirmed,
-          ...(checkinQr ? {checkin_qr: checkinQr} : {})
+          ...(checkinQr ? {checkin_qr: checkinQr, party_size: rsvp.companions + 1} : {})
         }, {
           'Set-Cookie': `${SESSION_COOKIE}=${sessionCookie}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL_MS / 1000}${secureCookie}`
         });
@@ -589,7 +612,7 @@ function createInvitationServer(options = {}) {
         }
         sendJson(res, 201, {
           ok: true,
-          ...(checkinQr ? {checkin_qr: checkinQr} : {})
+          ...(checkinQr ? {checkin_qr: checkinQr, party_size: companions + 1} : {})
         });
         return;
       }

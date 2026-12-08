@@ -38,3 +38,31 @@ With `GAS_RSVP_URL` and `GAS_RSVP_SECRET` unset, RSVP and authentication-failure
 data use the local files under `api/data/`. Configure the Google Apps Script
 integration and production environment variables as described in
 [`gas/rsvp/README.md`](./gas/rsvp/README.md).
+
+## Event details and calendar
+
+Configure each ceremony separately before starting Node.
+
+| Ceremony | Start | Venue and address | HTTPS directions link |
+| --- | --- | --- | --- |
+| Mass | `MASS_START` | `MASS_LOCATION` | `MASS_MAPS_URL` |
+| Reception | `RECEPTION_START` | `RECEPTION_LOCATION` | `RECEPTION_MAPS_URL` |
+
+Use ISO 8601 with an explicit UTC offset for each start. For example, on a
+test date, use `2027-02-13T17:00:00-06:00` for the mass and
+`2027-02-13T19:30:00-06:00` for the reception. The invitation and pass display
+local time in `America/Mexico_City`. The calendar file uses UTC and includes
+one entry per configured start. The previous `EVENT_START`, `EVENT_LOCATION`,
+and `EVENT_MAPS_URL` settings still provide fallback values for the reception.
+Restart Node after updating these values.
+
+Affirmative RSVPs can download a PNG group pass with the QR, confirmed party
+size, and both ceremonies. Pending details display placeholders. The calendar
+download becomes available once either start is configured.
+
+The PNG includes a labeled map QR for each configured directions link.
+To also include map screenshots in the pass, put PNG, JPEG, or WebP images in
+`frontend/assets/images/` and set `MASS_MAP_IMAGE` and/or
+`RECEPTION_MAP_IMAGE` to their public paths, for example
+`/assets/images/mass-map.png`. Use images with readable labels and preserve
+any required map attribution. The pass includes each image that loads.
