@@ -50,6 +50,14 @@ function createAppsScriptRsvpStore({url, secret}) {
   }
 
   return {
+    async getGuests() {
+      const result = await request('get_guests', {});
+      if (!Array.isArray(result.guests) || result.guests.length === 0) {
+        throw new Error('Apps Script returned an empty or invalid guest roster.');
+      }
+      return result.guests;
+    },
+
     async has(tokenHash) {
       validateTokenHash(tokenHash);
       const result = await request('has_rsvp', {token_hash: tokenHash});

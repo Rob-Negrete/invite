@@ -21,22 +21,29 @@ function safeEqual(value, expected) {
 }
 
 function validateGuests(guests) {
-  if (!Array.isArray(guests)) throw new Error('api/data/guests.json debe contener un arreglo.');
+  if (!Array.isArray(guests)) throw new Error('El padrón debe contener un arreglo.');
 
   const tokens = new Set();
-  for (const guest of guests) {
-    if (!guest || typeof guest !== 'object' ||
-        typeof guest.token !== 'string' || !guest.token.trim() || guest.token.length > 128 ||
-        tokens.has(guest.token) ||
-        typeof guest.guest !== 'string' || !guest.guest.trim() ||
-        !Number.isSafeInteger(guest.max_companions) ||
-        guest.max_companions < 0 || guest.max_companions > MAX_COMPANIONS ||
-        !RELATIONSHIPS.has(guest.relationship) ||
-        typeof guest.table !== 'string' ||
-        typeof guest.last4_phone !== 'string' || !/^\d{4}$/.test(guest.last4_phone) ||
-        !INVITATION_TYPES.has(guest.type)) {
-      throw new Error('api/data/guests.json contiene una invitación inválida o duplicada.');
+  for (const [index, guest] of guests.entries()) {
+    const invalid = (field) => {
+      throw new Error(`Padrón: registro ${index + 1}, ${field} inválido.`);
+    };
+
+    if (!guest || typeof guest !== 'object') invalid('formato');
+    if (typeof guest.token !== 'string' || !guest.token.trim() || guest.token.length > 128) {
+      invalid('token');
     }
+    if (tokens.has(guest.token)) {
+      throw new Error(`Padrón: registro ${index + 1}, invitación duplicada (token).`);
+    }
+    if (typeof guest.guest !== 'string' || !guest.guest.trim()) invalid('guest');
+    if (!Number.isSafeInteger(guest.max_companions) ||
+        guest.max_companions < 0 || guest.max_companions > MAX_COMPANIONS) invalid('max_companions');
+    if (!RELATIONSHIPS.has(guest.relationship)) invalid('relationship');
+    if (typeof guest.table !== 'string') invalid('table');
+    if (typeof guest.last4_phone !== 'string' || !/^\d{4}$/.test(guest.last4_phone)) invalid('last4_phone');
+    if (!INVITATION_TYPES.has(guest.type)) invalid('type');
+
     tokens.add(guest.token);
   }
   return guests;
@@ -54,10 +61,17 @@ function readCookie(header, cookieName) {
 }
 
 function createAuthService(guests, sessionSecret) {
-  validateGuests(guests);
-  const guestByToken = new Map(guests.map((guest) => [guest.token, guest]));
-  const guestByTokenHash = new Map(guests.map((guest) => [hashToken(guest.token), guest]));
+  let guestByToken;
+  let guestByTokenHash;
   const attempts = new Map();
+
+  function replaceGuests(roster) {
+    validateGuests(roster);
+    guestByToken = new Map(roster.map((guest) => [guest.token, guest]));
+    guestByTokenHash = new Map(roster.map((guest) => [hashToken(guest.token), guest]));
+  }
+
+  replaceGuests(guests);
 
   function registerFailedAttempt(key) {
     const now = Date.now();
@@ -105,6 +119,7 @@ function createAuthService(guests, sessionSecret) {
   }
 
   return {
+    replaceGuests,
     authenticate(req, token, pin) {
       const key = hashToken(`${req.socket.remoteAddress || 'unknown'}\0${token}`);
       const limited = attempts.get(key)?.count >= MAX_FAILED_ATTEMPTS;

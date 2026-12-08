@@ -1,3 +1,4 @@
+var GUEST_HEADERS = ['token', 'guest', 'max_companions', 'relationship', 'table', 'last4_phone', 'type'];
 var RSVP_SHEET_NAME = 'RSVP';
 var RSVP_HEADERS = ['token_hash', 'guest', 'attendance', 'companions', 'submitted_at'];
 var EVENT_SHEET_NAME = 'Events';
@@ -33,6 +34,9 @@ function doPost(e) {
   }
 
   try {
+    if (request.action === 'get_guests') {
+      return jsonResponse_({ok: true, guests: getGuests_()});
+    }
     if (request.action === 'has_rsvp') {
       return jsonResponse_({ok: true, confirmed: hasRsvp_(request.token_hash)});
     }
@@ -54,6 +58,33 @@ function doPost(e) {
     console.error('Apps Script RSVP operation failed: ' + error.message);
     return jsonResponse_({ok: false, error: 'internal_error'});
   }
+}
+
+function getGuests_() {
+  var spreadsheetId = PropertiesService.getScriptProperties().getProperty('GUEST_SPREADSHEET_ID');
+  if (!spreadsheetId) throw new Error('Missing GUEST_SPREADSHEET_ID script property.');
+  var sheet = SpreadsheetApp.openById(spreadsheetId).getSheetByName('Guests');
+  if (!sheet || sheet.getLastRow() < 2) throw new Error('Guests sheet is missing or empty.');
+
+  var rows = sheet.getRange(1, 1, sheet.getLastRow(), GUEST_HEADERS.length).getValues();
+  var headers = rows.shift();
+  if (GUEST_HEADERS.some(function(header, index) { return headers[index] !== header; })) {
+    throw new Error('Invalid Guests sheet headers.');
+  }
+
+  return rows.filter(function(row) {
+    return row.some(function(value) { return value !== ''; });
+  }).map(function(row) {
+    return {
+      token: row[0],
+      guest: row[1],
+      max_companions: row[2],
+      relationship: row[3],
+      table: String(row[4]),
+      last4_phone: row[5],
+      type: row[6]
+    };
+  });
 }
 
 function hasRsvp_(tokenHash) {

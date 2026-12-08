@@ -338,7 +338,7 @@ function createInvitationServer(options = {}) {
       await fsp.appendFile(authLog, `${JSON.stringify(event)}\n`, {encoding: 'utf8', mode: 0o600});
     });
 
-  const guests = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+  const guests = options.guests ?? JSON.parse(fs.readFileSync(dataFile, 'utf8'));
   const authService = createAuthService(guests, sessionSecret);
   let rsvpWrites = Promise.resolve();
   const hostLoginAttempts = new Map();
@@ -757,7 +757,41 @@ function createInvitationServer(options = {}) {
     }
   });
 
+  if (options.loadGuests) {
+    let timer;
+    let closed = false;
+    const scheduleRefresh = () => {
+      timer = setTimeout(async () => {
+        try {
+          authService.replaceGuests(await options.loadGuests());
+        } catch {
+          console.error('No se pudo actualizar el padrón desde Google Sheets. Se conserva la última versión válida.');
+        } finally {
+          if (!closed) scheduleRefresh();
+        }
+      }, options.guestRefreshMs ?? 60000);
+      timer.unref();
+    };
+    server.on('listening', scheduleRefresh);
+    server.on('close', () => {
+      closed = true;
+      clearTimeout(timer);
+    });
+  }
+
   return server;
+}
+
+async function createProductionServer() {
+  const gasRsvpUrl = process.env.GAS_RSVP_URL;
+  const gasRsvpSecret = process.env.GAS_RSVP_SECRET;
+  if (!gasRsvpUrl || !gasRsvpSecret) {
+    throw new Error('GAS_RSVP_URL and GAS_RSVP_SECRET are required in production.');
+  }
+
+  const store = createAppsScriptRsvpStore({url: gasRsvpUrl, secret: gasRsvpSecret});
+  const loadGuests = () => store.getGuests();
+  return createInvitationServer({gasRsvpUrl, gasRsvpSecret, guests: await loadGuests(), loadGuests});
 }
 
 if (require.main === module) {
@@ -766,11 +800,16 @@ if (require.main === module) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error('PORT debe ser un puerto válido.');
   }
-  const server = createInvitationServer();
-  server.listen(port, host, () => {
-    const address = server.address();
-    const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host;
-    console.log(`Invitación disponible en http://${displayHost}:${address.port}/index-canva.html`);
+  const start = process.env.NODE_ENV === 'production' ? createProductionServer : createInvitationServer;
+  Promise.resolve().then(() => start()).then((server) => {
+    server.listen(port, host, () => {
+      const address = server.address();
+      const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host;
+      console.log(`Invitación disponible en http://${displayHost}:${address.port}/index-canva.html`);
+    });
+  }).catch((error) => {
+    console.error('No se pudo iniciar la API:', error.message);
+    process.exitCode = 1;
   });
 }
 

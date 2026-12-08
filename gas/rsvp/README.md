@@ -14,13 +14,25 @@ unset, Node keeps using the local `api/data/rsvps.json` file.
 3. In **Project Settings > Script Properties**, add:
    - `RSVP_SPREADSHEET_ID`: the spreadsheet ID.
    - `RSVP_SHARED_SECRET`: a randomly generated secret with 32–256 characters.
-4. Deploy as a **Web app**, executing as the spreadsheet owner. Allow access to
+   - `GUEST_SPREADSHEET_ID`: the ID of a separate private spreadsheet for the guest roster.
+4. In the roster spreadsheet, create a tab named `Guests` with these columns in order:
+
+   ```text
+   token,guest,max_companions,relationship,table,last4_phone,type
+   ```
+
+   Set the token and PIN columns to **Plain text** before pasting. Enter companion
+   counts as numbers, including zero. Keep invitation tokens stable when editing a
+   guest, since RSVP and check-in records are keyed by their fingerprints.
+   Give the Apps Script deployment account access to both spreadsheets.
+5. Deploy as a **Web app**, executing as the spreadsheet owner. Allow access to
    anyone; the endpoint requires the shared secret on every request.
-5. Copy the deployed `/exec` URL. Do not put the shared secret in the URL or in
+6. Copy the deployed `/exec` URL. Do not put the shared secret in the URL or in
    client-side code.
 
 The endpoint supports authenticated `POST` requests with these actions:
 
+- `get_guests`: reads the private roster for server-side authentication.
 - `has_rsvp`: checks whether a SHA-256 token fingerprint has already confirmed.
 - `get_rsvp`: returns an existing RSVP to the authenticated Node server.
 - `save_rsvp`: appends a validated RSVP once; repeated submissions are reported
@@ -33,8 +45,8 @@ The endpoint supports authenticated `POST` requests with these actions:
   only the timestamp, a short token fingerprint, and failure reason.
 
 RSVP writes include the token fingerprint, guest name, attendance, companion
-count, and timestamp. The endpoint never receives the guest's NIP or original
-invitation token.
+count, and timestamp. The RSVP and check-in requests use fingerprints. The separate roster action
+returns original tokens and PINs to the authenticated Node server.
 
 ## Configure Node
 
@@ -57,8 +69,9 @@ update the RSVP. The guest can reopen the invitation independently; a confirmed
 attendee sees the group QR again in read-only mode.
 
 For local development, leave the Google settings unset to use files under
-`api/data/`. Setting only one Google setting is an error. In production,
-`SESSION_SECRET` and `HOST_ACCESS_CODE` must be configured. The Node process
+`api/data/`. Setting only one Google setting is an error. In production, both GAS settings are required. Node loads the roster before
+listening and refreshes it about once per minute. A failed refresh retains the
+last valid in-memory roster. `SESSION_SECRET` and `HOST_ACCESS_CODE` must be configured. The Node process
 serves the invitation and API from the same origin, binds to `0.0.0.0`, and uses
 the host-provided `PORT`. Set `NODE_ENV=production` and deploy it to a publicly
 reachable HTTPS host; Apps Script stores RSVP and check-in records.
