@@ -344,34 +344,36 @@
       image.src = source;
     }
 
-    fetch('/api/event')
-      .then((response) => {
-        if (!response.ok) throw new Error('Could not load event details.');
-        return response.json();
-      })
-      .then((details) => {
-        eventDetails = details;
-        for (const ceremony of details.ceremonies) {
-          const card = document.getElementById(`event-${ceremony.id}`);
-          if (ceremony.date) {
-            card.querySelector('[data-schedule]').textContent = `${ceremony.date} · ${ceremony.time}`;
+    function loadEventDetails() {
+      fetch('/api/event')
+        .then((response) => {
+          if (!response.ok) throw new Error('Could not load event details.');
+          return response.json();
+        })
+        .then((details) => {
+          eventDetails = details;
+          for (const ceremony of details.ceremonies) {
+            const card = document.getElementById(`event-${ceremony.id}`);
+            if (ceremony.date) {
+              card.querySelector('[data-schedule]').textContent = `${ceremony.date} · ${ceremony.time}`;
+            }
+            if (ceremony.location) card.querySelector('[data-location]').textContent = ceremony.location;
+            loadPassImage(ceremony.map_image, ceremonyMaps, card.id);
+            loadPassImage(ceremony.maps_qr, ceremonyMapQrs, card.id);
+            if (ceremony.maps_url) {
+              const directions = card.querySelector('[data-directions]');
+              directions.href = ceremony.maps_url;
+              directions.hidden = false;
+            }
           }
-          if (ceremony.location) card.querySelector('[data-location]').textContent = ceremony.location;
-          loadPassImage(ceremony.map_image, ceremonyMaps, card.id);
-          loadPassImage(ceremony.maps_qr, ceremonyMapQrs, card.id);
-          if (ceremony.maps_url) {
-            const directions = card.querySelector('[data-directions]');
-            directions.href = ceremony.maps_url;
-            directions.hidden = false;
-          }
-        }
-        ticketCalendar.hidden = !details.calendar_available;
-      })
-      .catch((error) => console.error(error))
-      .finally(() => {
-        pendingMapImages -= 1;
-        prepareTicketDownload();
-      });
+          ticketCalendar.hidden = !details.calendar_available;
+        })
+        .catch((error) => console.error(error))
+        .finally(() => {
+          pendingMapImages -= 1;
+          prepareTicketDownload();
+        });
+    }
     rsvpTicketQr.addEventListener('load', prepareTicketDownload);
     const rsvpStatus = document.getElementById('rsvp-status');
     const rsvpIntro = document.querySelector('.rsvp-intro');
@@ -598,6 +600,7 @@
       try {
         const result = await authenticate(pinInput.value);
         authenticated = true;
+        loadEventDetails();
         guestName = result.guest.guest;
         guestMaxCompanions = result.guest.max_companions;
         hasPersonalPass = guestMaxCompanions === 0 || result.guest.type === 'INDIVIDUAL';

@@ -259,15 +259,27 @@ test('does not create a check-in QR when the guest declines', async () => {
 });
 
 test('serves separate calendar entries for the mass and reception', async () => {
-  const event = await fetch(`${fixture.url}/api/event`);
+  for (const route of ['/api/event', '/api/event/calendar']) {
+    const response = await fetch(fixture.url + route);
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(Object.keys(await response.json()), ['error']);
+  }
+
+  const credentials = {token: guests[0].token, pin: guests[0].last4_phone};
+  const auth = await postJson(`${fixture.url}/api/auth`, credentials);
+  assert.equal(auth.status, 200);
+  const headers = {Cookie: auth.headers.get('set-cookie').split(';')[0]};
+  const event = await fetch(`${fixture.url}/api/event`, {headers});
   const pendingDetails = await event.json();
   assert.equal(pendingDetails.calendar_available, false);
   assert.ok(pendingDetails.ceremonies.every(({maps_qr}) => maps_qr === ''));
-  const unavailable = await fetch(`${fixture.url}/api/event/calendar`);
+  const unavailable = await fetch(`${fixture.url}/api/event/calendar`, {headers});
   assert.equal(unavailable.status, 404);
 
   const server = createInvitationServer({
     dataFile: fixture.dataFile,
+    rsvpFile: fixture.rsvpFile,
     eventEnvironment: {
       MASS_START: '2027-02-13T17:00:00-06:00',
       MASS_LOCATION: 'Parroquia de Prueba, Morelia',
@@ -281,7 +293,11 @@ test('serves separate calendar entries for the mass and reception', async () => 
   fixture.extraServers.push(server);
   await listen(server);
   const url = `http://127.0.0.1:${server.address().port}`;
-  const configuredEvent = await fetch(`${url}/api/event`);
+  assert.equal((await fetch(`${url}/api/event/calendar`)).status, 401);
+  const configuredAuth = await postJson(`${url}/api/auth`, credentials);
+  assert.equal(configuredAuth.status, 200);
+  const configuredHeaders = {Cookie: configuredAuth.headers.get('set-cookie').split(';')[0]};
+  const configuredEvent = await fetch(`${url}/api/event`, {headers: configuredHeaders});
   const details = await configuredEvent.json();
   assert.equal(details.calendar_available, true);
   assert.equal(details.ceremonies[0].map_image, '/assets/images/mass-map.png');
@@ -294,7 +310,7 @@ test('serves separate calendar entries for the mass and reception', async () => 
     ['mass', 'Parroquia de Prueba, Morelia'],
     ['reception', 'Salón de Prueba, Morelia']
   ]);
-  const calendar = await fetch(`${url}/api/event/calendar`);
+  const calendar = await fetch(`${url}/api/event/calendar`, {headers: configuredHeaders});
   assert.equal(calendar.status, 200);
   assert.match(calendar.headers.get('content-type'), /^text\/calendar/);
   assert.match(calendar.headers.get('content-disposition'), /lorelai-xv\.ics/);
@@ -714,7 +730,7 @@ test('requires the Worker credential for the API and Turnstile before checking t
   assert.equal((await fetch(base + '/api/health')).status, 200);
   assert.equal((await fetch(base + '/api/event')).status, 403);
   const headers = {'X-Worker-Origin-Token': originToken};
-  assert.equal((await fetch(base + '/api/event', {headers})).status, 200);
+  assert.equal((await fetch(base + '/api/event', {headers})).status, 401);
 
   const response = await fetch(base + '/api/auth', {
     method: 'POST',

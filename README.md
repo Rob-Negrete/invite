@@ -81,11 +81,12 @@ synthetic guest.
    `GET /api/health` remains public for health checks.
 
 Local development can leave these settings unset. To verify the deployed
-configuration, check that direct Render requests to `/api/event` get HTTP 403,
-that the same path through Cloudflare returns JSON, and that a synthetic guest
-can log in through the widget and complete RSVP and check-in.
+configuration, check that direct Render requests to `/api/event` get HTTP 403
+and anonymous requests through Cloudflare get HTTP 401. A synthetic guest
+can log in through the widget, load the event details and calendar, and
+complete RSVP and check-in.
 
-### Deploy Cloudflare with GitHub Actions
+### Deploy Cloudflare and Render with GitHub Actions
 
 Set the GitHub Actions secret `CLOUDFLARE_API_TOKEN` to a token with Workers
 deploy permission for the account. Add the repository variables
@@ -93,9 +94,20 @@ deploy permission for the account. Add the repository variables
 trailing slash), and `TURNSTILE_SITE_KEY`. The Worker secret and Render
 environment secrets are configured directly on their respective platforms.
 
-The Cloudflare workflow runs on pushes to `main` that change the active pages,
-assets, or Worker configuration. Both release workflows also support manual
-dispatch. See the [Apps Script setup](gas/rsvp/README.md#deploy-with-github-actions)
+For Render, add the GitHub Actions secret `RENDER_API_KEY` with permission
+to create and read service deploys, and the repository variable
+`RENDER_SERVICE_ID` with the Web Service ID. In Render, set **Auto-Deploy**
+to **Off** before pushing the coordinated workflow to `main`.
+
+The **Deploy invitation** workflow selects components by changed paths.
+Changes to the API, Node dependencies, or images used by the API for passes
+trigger Render. When a push touches both components, the workflow runs
+`npm test`, publishes Cloudflare, verifies both pages, deploys the same
+commit to Render, and waits for its health check. Manual runs can select
+both components or one. Use both when releasing a change that affects
+the frontend and API contract.
+
+Apps Script retains its separate workflow. See the [Apps Script setup](gas/rsvp/README.md#deploy-with-github-actions)
 for its credentials and existing deployment ID.
 
 ## Event details and calendar

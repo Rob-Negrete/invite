@@ -1,24 +1,98 @@
-name: Deploy Cloudflare Worker
+name: Deploy invitation
 
 on:
   push:
     branches: [main]
     paths:
+      - 'api/**'
       - 'frontend/app/**'
       - 'frontend/assets/**'
       - 'frontend/cloudflare/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/scripts/deploy-render.mjs'
       - '.github/workflows/deploy-cloudflare.yml'
   workflow_dispatch:
+    inputs:
+      component:
+        description: Component to deploy
+        type: choice
+        default: both
+        options:
+          - both
+          - frontend
+          - api
 
 permissions:
   contents: read
 
 concurrency:
   group: deploy-cloudflare
+  queue: max
 
 jobs:
-  deploy:
+  changes:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.detect.outputs.frontend }}
+      api: ${{ steps.detect.outputs.api }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select components
+        id: detect
+        env:
+          COMPONENT: ${{ inputs.component }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          frontend=false
+          api=false
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            case "$COMPONENT" in
+              both) frontend=true; api=true ;;
+              frontend) frontend=true ;;
+              api) api=true ;;
+              *) exit 1 ;;
+            esac
+          elif git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            git diff --name-only --no-renames -z "$BEFORE" "$GITHUB_SHA" > "$RUNNER_TEMP/invite-changes"
+            while IFS= read -r -d '' file; do
+              case "$file" in
+                frontend/app/*|frontend/assets/*|frontend/cloudflare/*) frontend=true ;;
+              esac
+              case "$file" in
+                api/*|package.json|package-lock.json|frontend/assets/images/*|.github/scripts/deploy-render.mjs) api=true ;;
+                .github/workflows/deploy-cloudflare.yml) frontend=true; api=true ;;
+              esac
+            done < "$RUNNER_TEMP/invite-changes"
+          else
+            frontend=true
+            api=true
+          fi
+          printf 'frontend=%s\napi=%s\n' "$frontend" "$api" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm test
+
+  cloudflare:
+    needs: [changes, test]
+    if: >-
+      !cancelled() && needs.changes.outputs.frontend == 'true' &&
+      (needs.test.result == 'success' || needs.test.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -37,8 +111,38 @@ jobs:
           node frontend/cloudflare/build.mjs
       - name: Deploy Worker
         uses: cloudflare/wrangler-action@v4
+        id: deploy
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: '4.136.3'
           command: deploy --config frontend/cloudflare/wrangler.jsonc --var API_ORIGIN:${{ vars.API_ORIGIN }}
+      - name: Verify the public invitation and check-in
+        env:
+          WORKER_URL: ${{ steps.deploy.outputs.deployment-url }}
+        run: |
+          : "${WORKER_URL:?Wrangler did not report the Worker URL}"
+          curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 20 --output /dev/null "${WORKER_URL%/}/"
+          curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 20 --output /dev/null "${WORKER_URL%/}/host/check-in"
+
+  render:
+    needs: [changes, test, cloudflare]
+    if: >-
+      !cancelled() && needs.changes.outputs.api == 'true' && needs.test.result == 'success' &&
+      (needs.cloudflare.result == 'success' ||
+      (needs.changes.outputs.frontend == 'false' && needs.cloudflare.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Deploy and verify Render
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          API_ORIGIN: ${{ vars.API_ORIGIN }}
+        run: node .github/scripts/deploy-render.mjs

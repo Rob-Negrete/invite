@@ -532,6 +532,12 @@ function createInvitationServer(options = {}) {
         }
       }
 
+      if (req.method === 'GET' && (url.pathname === '/api/event' || url.pathname === '/api/event/calendar') &&
+          !authService.readSession(req.headers.cookie)) {
+        sendJson(res, 401, {error: 'Abre la invitación con tu PIN para consultar el evento.'});
+        return;
+      }
+
       if (url.pathname === '/api/event' && req.method === 'GET') {
         const ceremonies = await Promise.all(event.ceremonies.map(async (ceremony) => ({
           ...ceremony,

@@ -19,6 +19,8 @@ XV Invite is a guest-specific quinceañera invitation, RSVP form, and event chec
 3. The browser sends `POST /api/auth` with `{token, pin}`. Node verifies the token and the last four digits, with in-memory failure limiting keyed by socket address and token. Failed authentication returns a generic message and logs the time, reason, and a short fingerprint when a token was provided.
 4. On success, Node issues the signed, two-hour HttpOnly guest session cookie and returns the guest name, companion limit, invitation type, and whether an RSVP exists. The page opens the envelope, renders the personalized greeting, and shows companion options for eligible guests. Guest table and relationship fields stay out of the auth response.
 
+The frontend requests the event details after PIN login. Both `/api/event` and the calendar download at `/api/event/calendar` require a valid guest session.
+
 ## RSVP and group QR
 
 - `POST /api/rsvp` takes `{attendance, companions}`. The server resolves guest identity from the signed cookie and validates the exact attendance value (`Sí, asistiré` or `No podré asistir`) and integer companion count. Omitted companions default to zero. Individual passes and declines require zero companions. Shared passes allow up to the guest’s configured limit.
