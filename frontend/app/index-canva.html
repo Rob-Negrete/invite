@@ -161,6 +161,7 @@
      <label for="pin-input">Escribe los últimos 4 dígitos de tu teléfono</label>
      <input id="pin-input" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
      <div id="guest-turnstile"></div>
+     <p id="turnstile-status" class="auth-status" role="status" hidden></p>
      <button class="welcome-enter" type="submit">Continuar <i data-lucide="arrow-right"></i></button>
      <p id="auth-status" class="auth-status" role="status" aria-live="polite"></p>
     </form>
@@ -503,36 +504,68 @@
 
     const turnstileSiteKey = authForm.dataset.turnstileSitekey;
     const turnstileError = 'Completa la verificación de seguridad e inténtalo de nuevo.';
+    const authButton = authForm.querySelector('button[type="submit"]');
+    const turnstileStatus = document.getElementById('turnstile-status');
     let turnstileWidget;
-    if (turnstileSiteKey) {
+    let turnstileToken;
+    let authenticating = false;
+
+    function setTurnstileStatus(message) {
+      turnstileStatus.textContent = message;
+      turnstileStatus.hidden = !message;
+    }
+
+    function loadTurnstile() {
+      authButton.disabled = true;
+      setTurnstileStatus('Verificando seguridad…');
       const script = document.createElement('script');
-      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-      script.async = true;
-      script.addEventListener('load', () => {
-        window.turnstile.ready(() => {
+      const showError = (code) => {
+        clearTimeout(loadTimeout);
+        turnstileToken = undefined;
+        authButton.disabled = true;
+        console.error('Turnstile:', code);
+        const detail = typeof code === 'string' ? ' (' + code + ')' : '';
+        setTurnstileStatus('No se pudo completar la verificación de seguridad' + detail + '. Recarga la página.');
+      };
+      const loadTimeout = setTimeout(() => showError('tiempo de carga agotado'), 15000);
+      window.onGuestTurnstileLoad = () => {
+        clearTimeout(loadTimeout);
+        try {
           turnstileWidget = window.turnstile.render('#guest-turnstile', {
             sitekey: turnstileSiteKey,
             action: 'guest_login',
-            appearance: 'interaction-only'
+            size: 'flexible',
+            appearance: 'always',
+            callback: (token) => {
+              turnstileToken = token;
+              authButton.disabled = authenticating;
+              setTurnstileStatus('');
+            },
+            'expired-callback': () => {
+              turnstileToken = undefined;
+              authButton.disabled = true;
+              setTurnstileStatus('Renovando la verificación de seguridad…');
+            },
+            'error-callback': (code) => showError(String(code)),
+            'timeout-callback': () => showError('reto agotado')
           });
-        });
-      });
-      script.addEventListener('error', () => {
-        authStatus.textContent = 'No se pudo cargar la verificación de seguridad. Recarga la página.';
-      });
+        } catch (error) {
+          showError('error al iniciar el widget');
+          console.error(error);
+        }
+      };
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onGuestTurnstileLoad';
+      script.async = true;
+      script.addEventListener('error', () => showError('script bloqueado o inaccesible'));
       document.head.append(script);
     }
 
     async function authenticate(pin) {
-      const turnstileToken = turnstileWidget === undefined
-        ? undefined : window.turnstile.getResponse(turnstileWidget);
       if (turnstileSiteKey && !turnstileToken) throw new Error(turnstileError);
       const response = await fetch('/api/auth', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({token: invitationToken, pin, turnstileToken})
-      }).finally(() => {
-        if (turnstileToken) window.turnstile.reset(turnstileWidget);
       });
       const result = await response.json();
       if (!response.ok) {
@@ -546,8 +579,9 @@
 
     authForm.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const button = authForm.querySelector('button[type="submit"]');
-      button.disabled = true;
+      if (authenticating || authButton.disabled) return;
+      authenticating = true;
+      authButton.disabled = true;
       authStatus.textContent = '';
       backgroundMusic.play().catch(handleMusicPlaybackError);
       try {
@@ -582,7 +616,13 @@
         console.error('No se pudo autenticar la invitación.', error);
         pinInput.focus();
       } finally {
-        button.disabled = false;
+        authenticating = false;
+        if (turnstileSiteKey && !authenticated && turnstileWidget !== undefined) {
+          turnstileToken = undefined;
+          setTurnstileStatus('Verificando seguridad…');
+          window.turnstile.reset(turnstileWidget);
+        }
+        authButton.disabled = Boolean(turnstileSiteKey && !turnstileToken);
       }
     });
 
@@ -596,6 +636,7 @@
       backgroundMusic.play().catch(handleMusicPlaybackError);
       welcomeButton.hidden = true;
       authForm.hidden = false;
+      if (turnstileSiteKey) loadTurnstile();
       if (!invitationToken) authStatus.textContent = 'Este enlace no incluye un token de invitación válido.';
       pinInput.focus({preventScroll: true});
     });
