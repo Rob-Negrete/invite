@@ -41,7 +41,21 @@ jobs:
           : "${GAS_DEPLOYMENT_ID:?Set the GAS_DEPLOYMENT_ID repository variable}"
           umask 077
           trap 'rm -f .clasp.json "${RUNNER_TEMP}/invite-clasprc.json"' EXIT
-          printf '%s' "$CLASPRC_JSON" > "${RUNNER_TEMP}/invite-clasprc.json"
+          node - "${RUNNER_TEMP}/invite-clasprc.json" <<'NODE'
+          const fs = require('node:fs');
+          let credentials;
+          try {
+            credentials = JSON.parse(process.env.CLASPRC_JSON.trim());
+          } catch {
+            console.error('CLASPRC_JSON must contain the JSON from .clasprc.json.');
+            process.exit(1);
+          }
+          if (!credentials || typeof credentials !== 'object' || Array.isArray(credentials)) {
+            console.error('CLASPRC_JSON must contain a JSON object.');
+            process.exit(1);
+          }
+          fs.writeFileSync(process.argv[2], JSON.stringify(credentials), {mode: 0o600});
+          NODE
           node -e 'process.stdout.write(JSON.stringify({scriptId: process.env.GAS_SCRIPT_ID, rootDir: "."}))' > .clasp.json
           unset CLASPRC_JSON
           npx --yes --package @google/clasp@3.4.1 clasp --auth "${RUNNER_TEMP}/invite-clasprc.json" push --force
