@@ -8,3 +8,4 @@ node_modules/
 /api/data/checkin-events.json
 
 /frontend/cloudflare/dist/
+/frontend/cloudflare/.wrangler/
