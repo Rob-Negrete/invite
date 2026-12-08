@@ -6,3 +6,5 @@ node_modules/
 /api/data/rsvps.json
 /api/data/auth-failures.jsonl
 /api/data/checkin-events.json
+
+/frontend/cloudflare/dist/

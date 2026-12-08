@@ -50,6 +50,22 @@ Set `PUBLIC_BASE_URL` to the public frontend origin for check-in QR links.
 The Cloudflare Worker must serve both pages and forward `/api/*` to Render.
 Enable API-only mode once the frontend is available at that origin.
 
+### Publish the Cloudflare Worker
+
+From the repository root, authenticate with Wrangler and deploy using your
+Render service origin as `API_ORIGIN`.
+
+```sh
+npx wrangler login
+node frontend/cloudflare/build.mjs
+npx wrangler deploy --config frontend/cloudflare/wrangler.jsonc --var API_ORIGIN:https://YOUR-SERVICE.onrender.com
+```
+
+Set Render's `PUBLIC_BASE_URL` to the HTTPS `workers.dev` origin printed by
+Wrangler and redeploy Render. Verify `/`, `/host/check-in`, and `/api/health`
+on the Worker origin. Then test PIN login, RSVP and QR check-in with a
+synthetic guest.
+
 ## Event details and calendar
 
 Configure each ceremony separately before starting Node.
