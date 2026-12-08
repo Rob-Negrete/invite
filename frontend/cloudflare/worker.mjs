@@ -22,6 +22,10 @@ export default {
       upstream.search = url.search;
       const forwarded = new Request(upstream, request);
       forwarded.headers.delete('Host');
+      forwarded.headers.delete('X-Worker-Origin-Token');
+      if (env.WORKER_ORIGIN_TOKEN) {
+        forwarded.headers.set('X-Worker-Origin-Token', env.WORKER_ORIGIN_TOKEN);
+      }
       if (origin !== null) {
         // Render validates Origin against the host receiving the request.
         forwarded.headers.set('Origin', upstream.origin);

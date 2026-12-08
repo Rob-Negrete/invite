@@ -1,11 +1,16 @@
-import {cp, mkdir, rm} from 'node:fs/promises';
+import {cp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
+
+const siteKey = process.env.TURNSTILE_SITE_KEY ?? '';
+if (siteKey && !/^[A-Za-z0-9_-]+$/.test(siteKey)) throw new Error('Invalid TURNSTILE_SITE_KEY.');
+const invitation = await readFile(new URL('../app/index-canva.html', import.meta.url), 'utf8');
+const invitationHtml = invitation.replace('data-turnstile-sitekey=""', 'data-turnstile-sitekey="' + siteKey + '"');
 
 const dist = new URL('./dist/', import.meta.url);
 await rm(dist, {recursive: true, force: true});
 await mkdir(new URL('host/', dist), {recursive: true});
 
 await Promise.all([
-  cp(new URL('../app/index-canva.html', import.meta.url), new URL('index-canva.html', dist)),
+  writeFile(new URL('index-canva.html', dist), invitationHtml),
   cp(new URL('../app/host-check-in.html', import.meta.url), new URL('host/check-in.html', dist)),
   cp(new URL('../assets/', import.meta.url), new URL('assets/', dist), {recursive: true})
 ]);

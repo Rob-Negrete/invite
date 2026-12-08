@@ -4,6 +4,7 @@ const fsp = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
 const QRCode = require('qrcode');
+const {createTurnstileVerifier} = require('./auth/turnstile');
 const {createEventDetails} = require('./event-details');
 const {
   AUTH_ERROR,
@@ -318,6 +319,18 @@ function createInvitationServer(options = {}) {
       throw new Error('PUBLIC_BASE_URL must use HTTPS in production.');
     }
   }
+  const originToken = options.originToken ?? process.env.WORKER_ORIGIN_TOKEN ?? '';
+  const turnstileSecret = options.turnstileSecret ?? process.env.TURNSTILE_SECRET ?? '';
+  if (originToken && !/^[a-f0-9]{64}$/.test(originToken)) {
+    throw new Error('WORKER_ORIGIN_TOKEN must contain 64 lowercase hexadecimal characters.');
+  }
+  if (turnstileSecret && !configuredPublicBaseUrl) {
+    throw new Error('PUBLIC_BASE_URL is required when Turnstile is enabled.');
+  }
+  const verifyTurnstile = turnstileSecret
+    ? createTurnstileVerifier(turnstileSecret, new URL(configuredPublicBaseUrl).hostname)
+    : null;
+
   const gasRsvpUrl = options.gasRsvpUrl ?? process.env.GAS_RSVP_URL ?? '';
   const gasRsvpSecret = options.gasRsvpSecret ?? process.env.GAS_RSVP_SECRET ?? '';
   if (Boolean(gasRsvpUrl) !== Boolean(gasRsvpSecret)) {
@@ -511,6 +524,14 @@ function createInvitationServer(options = {}) {
         return;
       }
 
+      if (originToken && (url.pathname === '/api' || url.pathname.startsWith('/api/'))) {
+        const supplied = req.headers['x-worker-origin-token'];
+        if (typeof supplied !== 'string' || !constantTimeStringEquals(supplied, originToken)) {
+          sendJson(res, 403, {error: 'Acceso no autorizado.'});
+          return;
+        }
+      }
+
       if (url.pathname === '/api/event' && req.method === 'GET') {
         const ceremonies = await Promise.all(event.ceremonies.map(async (ceremony) => ({
           ...ceremony,
@@ -540,6 +561,10 @@ function createInvitationServer(options = {}) {
         const body = await readRequestJson(req);
         const token = typeof body.token === 'string' ? body.token : '';
         const pin = typeof body.pin === 'string' ? body.pin : '';
+        if (verifyTurnstile && !await verifyTurnstile(body.turnstileToken)) {
+          sendJson(res, 403, {error: 'Completa la verificación de seguridad e inténtalo de nuevo.'});
+          return;
+        }
         const authentication = authService.authenticate(req, token, pin);
 
         if (!authentication.authenticated) {

@@ -157,9 +157,10 @@
     <h1 id="welcome-title" class="welcome-title">Mis quince años</h1>
     <p class="welcome-description">Acompáñame a celebrar esta noche inolvidable.</p>
     <button id="welcome-enter" class="welcome-enter" type="button">Abrir invitación <i data-lucide="arrow-right"></i></button>
-    <form id="pin-form" class="welcome-pin-form" hidden>
+    <form id="pin-form" class="welcome-pin-form" data-turnstile-sitekey="" hidden>
      <label for="pin-input">Escribe los últimos 4 dígitos de tu teléfono</label>
      <input id="pin-input" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
+     <div id="guest-turnstile"></div>
      <button class="welcome-enter" type="submit">Continuar <i data-lucide="arrow-right"></i></button>
      <p id="auth-status" class="auth-status" role="status" aria-live="polite"></p>
     </form>
@@ -500,11 +501,38 @@
       }
     });
 
+    const turnstileSiteKey = authForm.dataset.turnstileSitekey;
+    const turnstileError = 'Completa la verificación de seguridad e inténtalo de nuevo.';
+    let turnstileWidget;
+    if (turnstileSiteKey) {
+      const script = document.createElement('script');
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      script.async = true;
+      script.addEventListener('load', () => {
+        window.turnstile.ready(() => {
+          turnstileWidget = window.turnstile.render('#guest-turnstile', {
+            sitekey: turnstileSiteKey,
+            action: 'guest_login',
+            appearance: 'interaction-only'
+          });
+        });
+      });
+      script.addEventListener('error', () => {
+        authStatus.textContent = 'No se pudo cargar la verificación de seguridad. Recarga la página.';
+      });
+      document.head.append(script);
+    }
+
     async function authenticate(pin) {
+      const turnstileToken = turnstileWidget === undefined
+        ? undefined : window.turnstile.getResponse(turnstileWidget);
+      if (turnstileSiteKey && !turnstileToken) throw new Error(turnstileError);
       const response = await fetch('/api/auth', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({token: invitationToken, pin})
+        body: JSON.stringify({token: invitationToken, pin, turnstileToken})
+      }).finally(() => {
+        if (turnstileToken) window.turnstile.reset(turnstileWidget);
       });
       const result = await response.json();
       if (!response.ok) {
@@ -548,8 +576,8 @@
         document.querySelector('.brand').focus({preventScroll: true});
       } catch (error) {
         backgroundMusic.pause();
-        authStatus.textContent = error.message === authError
-          ? authError
+        authStatus.textContent = (error.message === authError || error.message === turnstileError)
+          ? error.message
           : 'Parece que tenemos un problema con la plataforma, por favor comunícate con los organizadores para ayudarte a resolverlo.';
         console.error('No se pudo autenticar la invitación.', error);
         pinInput.focus();

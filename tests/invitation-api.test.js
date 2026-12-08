@@ -697,3 +697,31 @@ test('serves API endpoints without exposing frontend files in API-only mode', as
     await response.json();
   }
 });
+
+test('requires the Worker credential for the API and Turnstile before checking the PIN', async () => {
+  const originToken = 'a'.repeat(64);
+  const server = createInvitationServer({
+    guests,
+    apiOnly: true,
+    originToken,
+    turnstileSecret: 'synthetic-secret',
+    publicBaseUrl: 'https://invite.example'
+  });
+  fixture.extraServers.push(server);
+  await listen(server);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  assert.equal((await fetch(base + '/api/health')).status, 200);
+  assert.equal((await fetch(base + '/api/event')).status, 403);
+  const headers = {'X-Worker-Origin-Token': originToken};
+  assert.equal((await fetch(base + '/api/event', {headers})).status, 200);
+
+  const response = await fetch(base + '/api/auth', {
+    method: 'POST',
+    headers: {...headers, 'Content-Type': 'application/json'},
+    body: JSON.stringify({token: guests[0].token, pin: guests[0].last4_phone})
+  });
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get('set-cookie'), null);
+  assert.match((await response.json()).error, /verificación de seguridad/);
+});
