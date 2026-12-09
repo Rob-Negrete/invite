@@ -43,8 +43,10 @@ async function main() {
     process.exit(1);
   }
 
-  const inputArg = process.argv[2] || path.join(__dirname, 'guests-input.json');
-  const outputPath = path.join(__dirname, 'guests-sheets.tsv');
+  const data = path.resolve(__dirname, '..', 'data');
+
+  const inputArg = process.argv[2] || path.join(data, 'guests-input.json');
+  const outputPath = path.join(data, 'guests-sheets.tsv');
 
   const rawContent = await fs.readFile(inputArg, 'utf8');
   const guests = JSON.parse(rawContent);
