@@ -12,6 +12,7 @@ const {
   SESSION_TTL_MS,
   createAuthService
 } = require('./auth/service');
+const {createOtpService} = require('./auth/otp-service');
 const {createAppsScriptRsvpStore} = require('./rsvp/apps-script-rsvp');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -354,6 +355,44 @@ function createInvitationServer(options = {}) {
 
   const guests = options.guests ?? JSON.parse(fs.readFileSync(dataFile, 'utf8'));
   const authService = createAuthService(guests, sessionSecret);
+  const jwtSecret = process.env.JWT_SECRET || sessionSecret;
+
+  async function incrementActiveDevices(token, tokenVersion) {
+    if (appsScript) {
+      const result = await appsScript.incrementActiveDevices(token, tokenVersion);
+      if (!result.ok) {
+        return {
+          ok: false,
+          status: result.error === 'token_version_mismatch' ? 401 : 403,
+          error: result.error === 'max_devices_reached'
+            ? 'Se alcanzó el límite máximo de dispositivos activos.'
+            : 'No se pudo validar el dispositivo.'
+        };
+      }
+      const guest = authService.getGuestByToken(token);
+      if (guest) guest.active_devices = result.active_devices;
+      return {ok: true, active_devices: result.active_devices};
+    }
+
+    const guest = authService.getGuestByToken(token);
+    if (!guest) return {ok: false, status: 404, error: 'Invitación no encontrada.'};
+    const currentVersion = Number.isSafeInteger(guest.token_version) ? guest.token_version : 1;
+    if (currentVersion !== Number(tokenVersion)) {
+      return {ok: false, status: 401, error: 'La versión del token ya no es válida.'};
+    }
+    const currentDevices = Number.isSafeInteger(guest.active_devices) ? guest.active_devices : 0;
+    if (currentDevices >= 3) {
+      return {ok: false, status: 403, error: 'Se alcanzó el límite máximo de dispositivos activos.'};
+    }
+    guest.active_devices = currentDevices + 1;
+    return {ok: true, active_devices: guest.active_devices};
+  }
+
+  const otpService = createOtpService({
+    authService,
+    jwtSecret,
+    incrementActiveDevices
+  });
   let rsvpWrites = Promise.resolve();
   const hostLoginAttempts = new Map();
 
@@ -532,9 +571,33 @@ function createInvitationServer(options = {}) {
         }
       }
 
+      const guestAuth = otpService.requireGuestAuth(req) || authService.readSession(req.headers.cookie);
       if (req.method === 'GET' && (url.pathname === '/api/event' || url.pathname === '/api/event/calendar') &&
-          !authService.readSession(req.headers.cookie)) {
-        sendJson(res, 401, {error: 'Abre la invitación con tu PIN para consultar el evento.'});
+          !guestAuth) {
+        sendJson(res, 401, {error: 'Abre la invitación para consultar el evento.'});
+        return;
+      }
+
+      if (url.pathname === '/api/invitation' && req.method === 'GET') {
+        const auth = otpService.requireGuestAuth(req);
+        if (!auth) {
+          sendJson(res, 401, {error: 'Sesión inválida o revocada.'});
+          return;
+        }
+        const rsvp = await getRsvp(auth.tokenHash);
+        const confirmed = Boolean(rsvp);
+        const checkinQr = rsvp?.attendance === 'Sí, asistiré'
+          ? await createCheckinQr(req, auth.tokenHash)
+          : null;
+        sendJson(res, 200, {
+          guest: {
+            guest: auth.guest.guest,
+            max_companions: auth.guest.max_companions,
+            type: auth.guest.type
+          },
+          confirmed,
+          ...(checkinQr ? {checkin_qr: checkinQr, party_size: rsvp.companions + 1} : {})
+        });
         return;
       }
 
@@ -556,6 +619,71 @@ function createInvitationServer(options = {}) {
           'Cache-Control': 'no-store'
         });
         res.end(calendar());
+        return;
+      }
+
+      if (url.pathname === '/api/auth/request-otp' && req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        const body = await readRequestJson(req);
+        const token = typeof body.token === 'string' ? body.token : '';
+        const hasTurnstileCookie = Boolean(authService.readSession(req.headers.cookie, 'xv_turnstile_verified'));
+        if (verifyTurnstile && !hasTurnstileCookie && !await verifyTurnstile(body.turnstileToken)) {
+          sendJson(res, 403, {error: 'Completa la verificación de seguridad e inténtalo de nuevo.'});
+          return;
+        }
+        const result = await otpService.requestOtp(req, token);
+        if (!result.ok) {
+          await logAuthFailure(token, 'otp_request_failed');
+          sendJson(res, result.status, {error: result.error});
+          return;
+        }
+        const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        const turnstileTtlSeconds = 7 * 24 * 60 * 60;
+        const turnstileCookie = authService.createSessionCookie(
+          authService.hashToken(token),
+          Date.now() + turnstileTtlSeconds * 1000
+        );
+        sendJson(res, 200, {
+          challengeToken: result.challengeToken,
+          maskedPhone: result.maskedPhone
+        }, {
+          'Set-Cookie': `xv_turnstile_verified=${turnstileCookie}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${turnstileTtlSeconds}${secureCookie}`
+        });
+        return;
+      }
+
+      if (url.pathname === '/api/auth/verify-otp' && req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        const body = await readRequestJson(req);
+        const code = typeof body.code === 'string' ? body.code : '';
+        const challengeToken = typeof body.challengeToken === 'string' ? body.challengeToken : '';
+        const result = await otpService.verifyOtp(req, code, challengeToken);
+        if (!result.ok) {
+          sendJson(res, result.status, {error: result.error});
+          return;
+        }
+        const {guest, tokenHash, accessToken} = result;
+        const rsvp = await getRsvp(tokenHash);
+        const confirmed = Boolean(rsvp);
+        const checkinQr = rsvp?.attendance === 'Sí, asistiré'
+          ? await createCheckinQr(req, tokenHash)
+          : null;
+        sendJson(res, 200, {
+          accessToken,
+          guest: {
+            guest: guest.guest,
+            max_companions: guest.max_companions,
+            type: guest.type
+          },
+          confirmed,
+          ...(checkinQr ? {checkin_qr: checkinQr, party_size: rsvp.companions + 1} : {})
+        });
         return;
       }
 
@@ -608,7 +736,7 @@ function createInvitationServer(options = {}) {
           sendJson(res, 403, {error: 'Origen no permitido.'});
           return;
         }
-        const session = authService.readSession(req.headers.cookie);
+        const session = otpService.requireGuestAuth(req) || authService.readSession(req.headers.cookie);
         if (!session) {
           sendJson(res, 401, {error: 'La sesión expiró. Vuelve a abrir la invitación.'});
           return;

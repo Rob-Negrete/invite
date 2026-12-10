@@ -1,4 +1,5 @@
-var GUEST_HEADERS = ['token', 'guest', 'max_companions', 'relationship', 'table', 'last4_phone', 'type'];
+var GUEST_HEADERS = ['token', 'guest', 'max_companions', 'relationship', 'table', 'last4_phone', 'type', 'encrypted_phone', 'active_devices', 'token_version'];
+var MAX_ACTIVE_DEVICES = 3;
 var RSVP_SHEET_NAME = 'RSVP';
 var RSVP_HEADERS = ['token_hash', 'guest', 'attendance', 'companions', 'submitted_at'];
 var EVENT_SHEET_NAME = 'Events';
@@ -53,6 +54,9 @@ function doPost(e) {
     if (request.action === 'log_event') {
       return jsonResponse_(logEvent_(request.event));
     }
+    if (request.action === 'increment_active_devices') {
+      return jsonResponse_(incrementActiveDevices_(request.token, request.token_version));
+    }
     return jsonResponse_({ok: false, error: 'unknown_action'});
   } catch (error) {
     console.error('Apps Script RSVP operation failed: ' + error.message);
@@ -82,8 +86,41 @@ function getGuests_() {
       relationship: row[3],
       table: String(row[4]),
       last4_phone: row[5],
-      type: row[6]
+      type: row[6],
+      encrypted_phone: row[7] ? String(row[7]) : '',
+      active_devices: row[8] === '' || row[8] === undefined ? 0 : Number(row[8]),
+      token_version: row[9] === '' || row[9] === undefined ? 1 : Number(row[9])
     };
+  });
+}
+
+function incrementActiveDevices_(token, expectedVersion) {
+  if (typeof token !== 'string' || !token) {
+    return {ok: false, error: 'invalid_token'};
+  }
+  return withRsvpLock_(function() {
+    var spreadsheetId = PropertiesService.getScriptProperties().getProperty('GUEST_SPREADSHEET_ID');
+    if (!spreadsheetId) throw new Error('Missing GUEST_SPREADSHEET_ID script property.');
+    var sheet = SpreadsheetApp.openById(spreadsheetId).getSheetByName('Guests');
+    if (!sheet || sheet.getLastRow() < 2) throw new Error('Guests sheet is missing or empty.');
+
+    var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, GUEST_HEADERS.length).getValues();
+    for (var i = 0; i < rows.length; i += 1) {
+      if (String(rows[i][0]) === token) {
+        var currentDevices = rows[i][8] === '' || rows[i][8] === undefined ? 0 : Number(rows[i][8]);
+        var currentVersion = rows[i][9] === '' || rows[i][9] === undefined ? 1 : Number(rows[i][9]);
+        if (currentVersion !== Number(expectedVersion)) {
+          return {ok: false, error: 'token_version_mismatch'};
+        }
+        if (currentDevices >= MAX_ACTIVE_DEVICES) {
+          return {ok: false, error: 'max_devices_reached'};
+        }
+        var nextDevices = currentDevices + 1;
+        sheet.getRange(i + 2, 9).setValue(nextDevices);
+        return {ok: true, active_devices: nextDevices};
+      }
+    }
+    return {ok: false, error: 'guest_not_found'};
   });
 }
 

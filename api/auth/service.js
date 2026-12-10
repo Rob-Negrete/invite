@@ -43,6 +43,13 @@ function validateGuests(guests) {
     if (typeof guest.table !== 'string') invalid('table');
     if (typeof guest.last4_phone !== 'string' || !/^\d{4}$/.test(guest.last4_phone)) invalid('last4_phone');
     if (!INVITATION_TYPES.has(guest.type)) invalid('type');
+    if (guest.encrypted_phone !== undefined && typeof guest.encrypted_phone !== 'string') invalid('encrypted_phone');
+    if (guest.active_devices !== undefined && (!Number.isSafeInteger(guest.active_devices) || guest.active_devices < 0)) {
+      invalid('active_devices');
+    }
+    if (guest.token_version !== undefined && (!Number.isSafeInteger(guest.token_version) || guest.token_version < 1)) {
+      invalid('token_version');
+    }
 
     tokens.add(guest.token);
   }
@@ -137,12 +144,15 @@ function createAuthService(guests, sessionSecret) {
     createSessionCookie(tokenHash, expiresAt) {
       return signSession(tokenHash, expiresAt);
     },
+    getGuestByToken(token) {
+      return guestByToken.get(token);
+    },
     getGuestByTokenHash(tokenHash) {
       return guestByTokenHash.get(tokenHash);
     },
     hashToken,
-    readSession(cookieHeader) {
-      return verifySession(readCookie(cookieHeader, SESSION_COOKIE));
+    readSession(cookieHeader, cookieName = SESSION_COOKIE) {
+      return verifySession(readCookie(cookieHeader, cookieName));
     }
   };
 }

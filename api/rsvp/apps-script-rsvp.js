@@ -58,6 +58,14 @@ function createAppsScriptRsvpStore({url, secret}) {
       return result.guests;
     },
 
+    async incrementActiveDevices(token, tokenVersion) {
+      const result = await request('increment_active_devices', {
+        token,
+        token_version: tokenVersion
+      });
+      return result;
+    },
+
     async has(tokenHash) {
       validateTokenHash(tokenHash);
       const result = await request('has_rsvp', {token_hash: tokenHash});

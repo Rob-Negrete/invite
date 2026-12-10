@@ -11,6 +11,7 @@
     "test": "node --test"
   },
   "dependencies": {
+    "jsonwebtoken": "^9.0.3",
     "qrcode": "^1.5.4",
     "uuid": "^11.1.1"
   }
