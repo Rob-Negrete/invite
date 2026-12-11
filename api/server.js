@@ -563,6 +563,41 @@ function createInvitationServer(options = {}) {
         return;
       }
 
+      if (url.pathname === '/api/webhooks/whatsapp') {
+        if (req.method === 'GET') {
+          const mode = url.searchParams.get('hub.mode');
+          const verifyToken = url.searchParams.get('hub.verify_token');
+          const challenge = url.searchParams.get('hub.challenge');
+          const expectedToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '';
+          if (mode === 'subscribe' && expectedToken && verifyToken === expectedToken && challenge) {
+            res.writeHead(200, {'Content-Type': 'text/plain; charset=utf-8'});
+            res.end(challenge);
+            return;
+          }
+          sendJson(res, 403, {error: 'Webhook verification failed.'});
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readRequestJson(req);
+          const entries = Array.isArray(body.entry) ? body.entry : [];
+          for (const entry of entries) {
+            const changes = Array.isArray(entry.changes) ? entry.changes : [];
+            for (const change of changes) {
+              const statuses = Array.isArray(change?.value?.statuses) ? change.value.statuses : [];
+              for (const status of statuses) {
+                console.log(`[WhatsApp Webhook] status=${status.status} id=${status.id}`);
+              }
+              const messages = Array.isArray(change?.value?.messages) ? change.value.messages : [];
+              for (const msg of messages) {
+                console.log(`[WhatsApp Webhook] message type=${msg.type} id=${msg.id}`);
+              }
+            }
+          }
+          sendJson(res, 200, {received: true});
+          return;
+        }
+      }
+
       if (originToken && (url.pathname === '/api' || url.pathname.startsWith('/api/'))) {
         const supplied = req.headers['x-worker-origin-token'];
         if (typeof supplied !== 'string' || !constantTimeStringEquals(supplied, originToken)) {
