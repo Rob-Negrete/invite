@@ -164,6 +164,12 @@
       <label id="otp-label" for="pin-input">Ingresa el código de 6 dígitos enviado a tu WhatsApp</label>
       <input id="pin-input" name="pin" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
       <button class="welcome-enter" type="submit">Verificar código <i data-lucide="arrow-right"></i></button>
+      <button id="request-whatsapp-otp" class="welcome-enter" type="button" style="margin-bottom:14px">Solicitar código por WhatsApp <i data-lucide="message-circle"></i></button>
+      <div id="otp-verify-controls" hidden>
+       <label id="otp-label" for="pin-input">Ingresa el código de 6 dígitos que recibiste en WhatsApp</label>
+       <input id="pin-input" name="pin" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+       <button class="welcome-enter" type="submit">Verificar código <i data-lucide="arrow-right"></i></button>
+      </div>
      </div>
      <p id="auth-status" class="auth-status" role="status" aria-live="polite"></p>
      <div id="guest-turnstile" hidden></div>
@@ -580,34 +586,66 @@
     }
 
     let challengeToken = '';
+    let challengeId = '';
     const otpLabel = document.getElementById('otp-label');
+    const requestWhatsappBtn = document.getElementById('request-whatsapp-otp');
+    const otpVerifyControls = document.getElementById('otp-verify-controls');
 
     async function requestOtp() {
+    async function requestOtpSession() {
       if (turnstileSiteKey && !turnstileToken) throw new Error(turnstileError);
       const response = await fetch('/api/auth/request-otp', {
+      const response = await fetch('/api/otp/session', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({token: invitationToken, turnstileToken})
+        body: JSON.stringify({turnstileToken})
       });
       const result = await response.json();
       if (!response.ok) {
         throw new Error(result.error || 'No se pudo enviar el código por WhatsApp.');
+        throw new Error(result.error || 'No se pudo iniciar la sesión de WhatsApp.');
       }
       challengeToken = result.challengeToken;
       if (otpLabel && result.maskedPhone) {
         otpLabel.textContent = `Código de 6 dígitos enviado a ${result.maskedPhone}`;
+      challengeId = result.challengeId;
+      if (otpLabel) {
+        otpLabel.textContent = `Envía el mensaje (${challengeId}) en WhatsApp e ingresa el código de 6 dígitos`;
       }
+      if (otpVerifyControls) otpVerifyControls.hidden = false;
+      window.open(result.whatsappUrl, '_blank', 'noopener');
+      pinInput.focus({preventScroll: true});
       return result;
     }
 
     async function authenticate(code) {
       if (!challengeToken) {
         await requestOtp();
+    if (requestWhatsappBtn) {
+      requestWhatsappBtn.addEventListener('click', async () => {
+        authStatus.textContent = '';
+        requestWhatsappBtn.disabled = true;
+        try {
+          await requestOtpSession();
+        } catch (error) {
+          authStatus.textContent = error.message || 'Error al solicitar el código.';
+        } finally {
+          requestWhatsappBtn.disabled = false;
+        }
+      });
+    }
+
+    async function authenticate(otp) {
+      if (!challengeId) {
+        throw new Error('Primero haz clic en "Solicitar código por WhatsApp".');
       }
       const response = await fetch('/api/auth/verify-otp', {
+      const response = await fetch('/api/otp/verify', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({code, challengeToken})
+        body: JSON.stringify({challengeId, otp})
       });
       const result = await response.json();
       if (!response.ok) {

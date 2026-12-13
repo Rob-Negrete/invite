@@ -13,6 +13,12 @@ const {
   createAuthService
 } = require('./auth/service');
 const {createOtpService} = require('./auth/otp-service');
+const {createInvertedOtpService} = require('./auth/inverted-otp-service');
+const {
+  extractIncomingMessages,
+  verifyMetaSignature,
+  verifyWebhookHandshake
+} = require('./auth/meta-webhook');
 const {createAppsScriptRsvpStore} = require('./rsvp/apps-script-rsvp');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -393,6 +399,10 @@ function createInvitationServer(options = {}) {
     jwtSecret,
     incrementActiveDevices
   });
+  const invertedOtpService = createInvertedOtpService({
+    guests,
+    jwtSecret
+  });
   let rsvpWrites = Promise.resolve();
   const hostLoginAttempts = new Map();
 
@@ -563,6 +573,43 @@ function createInvitationServer(options = {}) {
         return;
       }
 
+      if (url.pathname === '/webhook') {
+        if (req.method === 'GET') {
+          const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '';
+          const handshake = verifyWebhookHandshake(url.searchParams, verifyToken);
+          if (handshake.ok) {
+            res.writeHead(200, {'Content-Type': 'text/plain; charset=utf-8'});
+            res.end(handshake.challenge);
+            return;
+          }
+          sendJson(res, 403, {error: 'Webhook verification failed.'});
+          return;
+        }
+        if (req.method === 'POST') {
+          const chunks = [];
+          for await (const chunk of req) chunks.push(chunk);
+          const rawBody = Buffer.concat(chunks);
+          const appSecret = process.env.META_APP_SECRET || '';
+          if (appSecret && !verifyMetaSignature(rawBody, req.headers['x-hub-signature-256'], appSecret)) {
+            sendJson(res, 401, {error: 'Firma de webhook inválida.'});
+            return;
+          }
+          let payload;
+          try {
+            payload = JSON.parse(rawBody.toString('utf8'));
+          } catch {
+            sendJson(res, 400, {error: 'JSON inválido.'});
+            return;
+          }
+          const messages = extractIncomingMessages(payload);
+          for (const msg of messages) {
+            await invertedOtpService.handleIncomingMessage(msg);
+          }
+          sendJson(res, 200, {received: true});
+          return;
+        }
+      }
+
       if (url.pathname === '/api/webhooks/whatsapp') {
         if (req.method === 'GET') {
           const mode = url.searchParams.get('hub.mode');
@@ -654,6 +701,60 @@ function createInvitationServer(options = {}) {
           'Cache-Control': 'no-store'
         });
         res.end(calendar());
+        return;
+      }
+
+      if (url.pathname === '/api/otp/session' && req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        const body = await readRequestJson(req);
+        const hasTurnstileCookie = Boolean(authService.readSession(req.headers.cookie, 'xv_turnstile_verified'));
+        if (verifyTurnstile && !hasTurnstileCookie && !await verifyTurnstile(body.turnstileToken)) {
+          sendJson(res, 403, {error: 'Completa la verificación de seguridad e inténtalo de nuevo.'});
+          return;
+        }
+        const session = invertedOtpService.createSession();
+        const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        const turnstileTtlSeconds = 7 * 24 * 60 * 60;
+        const turnstileCookie = authService.createSessionCookie(
+          authService.hashToken(session.challengeId),
+          Date.now() + turnstileTtlSeconds * 1000
+        );
+        sendJson(res, 200, session, {
+          'Set-Cookie': `xv_turnstile_verified=${turnstileCookie}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${turnstileTtlSeconds}${secureCookie}`
+        });
+        return;
+      }
+
+      if (url.pathname === '/api/otp/verify' && req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        const body = await readRequestJson(req);
+        const result = invertedOtpService.verifyOtp(body.challengeId, body.otp);
+        if (!result.ok) {
+          sendJson(res, result.status, {error: result.error});
+          return;
+        }
+        const {guest, tokenHash, accessToken} = result;
+        const rsvp = await getRsvp(tokenHash);
+        const confirmed = Boolean(rsvp);
+        const checkinQr = rsvp?.attendance === 'Sí, asistiré'
+          ? await createCheckinQr(req, tokenHash)
+          : null;
+        sendJson(res, 200, {
+          accessToken,
+          guest: {
+            guest: guest.guest,
+            max_companions: guest.max_companions,
+            type: guest.type
+          },
+          confirmed,
+          ...(checkinQr ? {checkin_qr: checkinQr, party_size: rsvp.companions + 1} : {})
+        });
         return;
       }
 

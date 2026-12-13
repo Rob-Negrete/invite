@@ -56,4 +56,43 @@ async function sendOtpWhatsApp(plainPhone, otp) {
   return response.json();
 }
 
-module.exports = {sendOtpWhatsApp};
+async function sendTextWhatsApp(toPhone, bodyText) {
+  const token = process.env.WHATSAPP_ACCESS_TOKEN || process.env.WHATSAPP_TOKEN;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+
+  if (!token || !phoneNumberId) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('WHATSAPP_ACCESS_TOKEN y WHATSAPP_PHONE_NUMBER_ID son obligatorios en producción.');
+    }
+    const masked = `******${String(toPhone).slice(-4)}`;
+    console.log(`[WhatsApp Mock Text] a ${masked}: ${bodyText}`);
+    return {mock: true};
+  }
+
+  const to = String(toPhone).replace(/^\+/, '');
+  const response = await fetch(
+    `https://graph.facebook.com/${WHATSAPP_API_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to,
+        type: 'text',
+        text: {body: bodyText}
+      })
+    }
+  );
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => '');
+    throw new Error(`WhatsApp Cloud API error (${response.status}): ${errorText.slice(0, 200)}`);
+  }
+
+  return response.json();
+}
+
+module.exports = {sendOtpWhatsApp, sendTextWhatsApp};
