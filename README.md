@@ -27,6 +27,12 @@ Create the `api/data/` directory and a `guests.json` file inside it before start
 (`[]`) to start without guests or see [Project Context](PROJECT_CONTEXT.md) for
 the guest schema. Keep the real guest roster and generated event records local.
 
+To generate the guest roster TSV with encrypted phone numbers and invitation URLs:
+```sh
+PHONE_ENCRYPTION_KEY=<32-bytes-hex> INVITATION_BASE_URL=https://invitacion.example.com node api/scripts/encrypt-guests.js
+```
+This script adds the `invitation_url` column to `guests-sheets.tsv` formatted as `${INVITATION_BASE_URL}/#<envelopeToken>`, where `envelopeToken` is the AES-256-GCM encrypted payload containing `{ t: guestToken, n: guestName }`.
+
 ```sh
 npm ci
 npm start
@@ -38,6 +44,20 @@ With `GAS_RSVP_URL` and `GAS_RSVP_SECRET` unset, RSVP and authentication-failure
 data use the local files under `api/data/`. Configure the Google Apps Script
 integration and production environment variables as described in
 [`gas/rsvp/README.md`](./gas/rsvp/README.md).
+
+### API Contract & Invitation Authentication Flow
+
+- **`POST /api/envelope`**:
+  - Receives `{ envelopeToken }` (payload encrypted in `base64url`).
+  - Protected with `x-api-key` (when configured) and IP rate limiting (max 15 req/min).
+  - Decrypts `envelopeToken` in RAM without querying Google Sheets and returns `{ displayName }`.
+  - Responds with `Cache-Control: no-store, no-cache, must-revalidate, private` and `Pragma: no-cache` headers.
+- **`POST /api/auth/request-otp`**:
+  - Receives `{ envelopeToken, turnstileToken }`.
+  - Decrypts `envelopeToken` to extract `guestToken = payload.t`, validates guest status in Google Sheets, ensures `active_devices < 3`, sends OTP via WhatsApp, and returns `{ challengeToken, maskedPhone }`.
+- **`POST /api/auth/verify-otp`**:
+  - Receives `{ code, challengeToken }`.
+  - Verifies `challengeToken`, increments active devices, and returns `{ sessionToken, guest, confirmed }`. `sessionToken` (persistent 30-day JWT) is stored in `localStorage`.
 
 ## Deploy the API separately
 

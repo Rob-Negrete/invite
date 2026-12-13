@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { v4: uuidv4 } = require('uuid');
-const { encryptPhone } = require('../crypto/phoneCrypto');
+const { encryptPhone, encryptEnvelopePayload } = require('../crypto/phoneCrypto');
 
 /**
  * Normaliza números celulares de México al formato E.164 de WhatsApp (+521 + 10 dígitos).
@@ -42,7 +42,12 @@ async function main() {
     console.error('Error: Falta PHONE_ENCRYPTION_KEY. Ejecuta con: node --env-file=.env scripts/encrypt-guests.js');
     process.exit(1);
   }
+  if (!process.env.INVITATION_BASE_URL) {
+    console.error('Error: Falta INVITATION_BASE_URL. Ejecuta con: node --env-file=.env scripts/encrypt-guests.js');
+    process.exit(1);
+  }
 
+  const baseUrl = process.env.INVITATION_BASE_URL.replace(/\/+$/, '');
   const data = path.resolve(__dirname, '..', 'data');
 
   const inputArg = process.argv[2] || path.join(data, 'guests-input.json');
@@ -65,10 +70,11 @@ async function main() {
     'relationship',
     'table',
     'last4_phone',
-    "type",
+    'type',
     'encrypted_phone',
     'active_devices',
-    'token_version'
+    'token_version',
+    'invitation_url'
   ].join('\t');
 
   const rows = [header];
@@ -108,6 +114,10 @@ async function main() {
 
     const inviteType = maxCompanions > 0 ? 'SHARED' : 'INDIVIDUAL';
 
+    const guestToken = invitationId;
+    const envelopeToken = encryptEnvelopePayload({ t: guestToken, n: nombre });
+    const invitationUrl = `${baseUrl}/#${envelopeToken}`;
+
     rows.push([
       invitationId,
       safeNombre,
@@ -118,7 +128,8 @@ async function main() {
       inviteType,
       encryptedPhone,
       '0',
-      '1'
+      '1',
+      invitationUrl
     ].join('\t'));
   }
 

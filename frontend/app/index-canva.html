@@ -43,6 +43,7 @@
     .welcome-screen.is-opening .envelope-letter{transform:translateY(-90px);opacity:0}
     .welcome-screen.is-opening .envelope-seal{opacity:0}
     .welcome-eyebrow{margin:0 0 10px;color:var(--gold);font-size:11px;font-weight:700;letter-spacing:.3em;text-transform:uppercase}
+    .welcome-guest-name{margin:0 0 10px;color:var(--gold);font:italic 400 clamp(22px,4vw,28px)/1.25 "Playfair Display",serif}
     .welcome-title{margin:0;color:var(--cream);font:italic 400 clamp(38px,8vw,56px)/1.1 "Playfair Display",serif}
     .welcome-description{margin:12px 0 25px;color:#e5ccd0;font-size:14px}
     .welcome-enter{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:50px;padding:0 25px;border:1px solid var(--gold);background:var(--gold);color:var(--wine-dark);font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;cursor:pointer;transition:background .2s,color .2s}
@@ -156,18 +157,16 @@
      <div class="envelope-seal">L</div>
     </div>
     <p class="welcome-eyebrow">Una invitación especial</p>
+    <p id="envelope-guest-name" class="welcome-guest-name" hidden></p>
     <h1 id="welcome-title" class="welcome-title">Mis quince años</h1>
     <p class="welcome-description">Acompáñame a celebrar esta noche inolvidable.</p>
     <button id="welcome-enter" class="welcome-enter" type="button">Abrir invitación <i data-lucide="arrow-right"></i></button>
     <form id="pin-form" class="welcome-pin-form" data-turnstile-sitekey="" hidden>
      <div id="pin-controls" hidden>
-      <label id="otp-label" for="pin-input">Ingresa el código de 6 dígitos enviado a tu WhatsApp</label>
-      <input id="pin-input" name="pin" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
-      <button class="welcome-enter" type="submit">Verificar código <i data-lucide="arrow-right"></i></button>
       <button id="request-whatsapp-otp" class="welcome-enter" type="button" style="margin-bottom:14px">Solicitar código por WhatsApp <i data-lucide="message-circle"></i></button>
       <div id="otp-verify-controls" hidden>
        <label id="otp-label" for="pin-input">Ingresa el código de 6 dígitos que recibiste en WhatsApp</label>
-       <input id="pin-input" name="pin" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+       <input id="pin-input" name="pin" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
        <button class="welcome-enter" type="submit">Verificar código <i data-lucide="arrow-right"></i></button>
       </div>
      </div>
@@ -317,7 +316,6 @@
       }
     })();
 
-    const invitationToken = (new URLSearchParams(window.location.search).get('token') || '').trim();
     const rsvpForm = document.getElementById('rsvp-form');
     const greeting = document.getElementById('rsvp-greeting');
     const companions = document.getElementById('companions');
@@ -351,9 +349,36 @@
       image.src = source;
     }
 
+    function getSessionToken() {
+      return localStorage.getItem('sessionToken') || localStorage.getItem('xv_guest_token') || '';
+    }
+
+    function hasValidSessionToken() {
+      const sessionToken = getSessionToken();
+      if (!sessionToken) return false;
+      const parts = sessionToken.split('.');
+      if (parts.length !== 3) return false;
+      try {
+        const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        const payload = JSON.parse(atob(base64));
+        return !payload.exp || (payload.exp * 1000 > Date.now());
+      } catch {
+        return false;
+      }
+    }
+
+    function saveSessionToken(sessionToken) {
+      localStorage.setItem('sessionToken', sessionToken);
+    }
+
+    function clearSessionToken() {
+      localStorage.removeItem('sessionToken');
+      localStorage.removeItem('xv_guest_token');
+    }
+
     function getAuthHeaders() {
-      const token = localStorage.getItem('xv_guest_token');
-      return token ? {Authorization: `Bearer ${token}`} : {};
+      const sessionToken = getSessionToken();
+      return sessionToken ? {Authorization: `Bearer ${sessionToken}`} : {};
     }
 
     function loadEventDetails() {
@@ -585,49 +610,75 @@
       document.head.append(script);
     }
 
+    const envelopeGuestName = document.getElementById('envelope-guest-name');
+    let envelopeToken = '';
+    let displayName = '';
     let challengeToken = '';
-    let challengeId = '';
+
+    if (!hasValidSessionToken()) {
+      envelopeToken = window.location.hash.slice(1).trim();
+      if (envelopeToken) {
+        fetch('/api/envelope', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({envelopeToken})
+        })
+        .then((res) => {
+          if (!res.ok) throw new Error('Token de sobre inválido');
+          return res.json();
+        })
+        .then((data) => {
+          if (data && data.displayName) {
+            displayName = data.displayName;
+            if (envelopeGuestName) {
+              envelopeGuestName.textContent = displayName;
+              envelopeGuestName.hidden = false;
+            }
+            if (greeting) {
+              greeting.textContent = `${displayName}, celebra conmigo mis quince años.`;
+            }
+          }
+        })
+        .catch((err) => {
+          console.error('Error al cargar sobre:', err);
+        });
+      }
+    }
+
     const otpLabel = document.getElementById('otp-label');
     const requestWhatsappBtn = document.getElementById('request-whatsapp-otp');
     const otpVerifyControls = document.getElementById('otp-verify-controls');
 
     async function requestOtp() {
-    async function requestOtpSession() {
       if (turnstileSiteKey && !turnstileToken) throw new Error(turnstileError);
+      if (!envelopeToken) {
+        throw new Error('Este enlace no incluye un sobre de invitación válido.');
+      }
       const response = await fetch('/api/auth/request-otp', {
-      const response = await fetch('/api/otp/session', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({token: invitationToken, turnstileToken})
-        body: JSON.stringify({turnstileToken})
+        body: JSON.stringify({envelopeToken, turnstileToken})
       });
       const result = await response.json();
       if (!response.ok) {
         throw new Error(result.error || 'No se pudo enviar el código por WhatsApp.');
-        throw new Error(result.error || 'No se pudo iniciar la sesión de WhatsApp.');
       }
       challengeToken = result.challengeToken;
       if (otpLabel && result.maskedPhone) {
         otpLabel.textContent = `Código de 6 dígitos enviado a ${result.maskedPhone}`;
-      challengeId = result.challengeId;
-      if (otpLabel) {
-        otpLabel.textContent = `Envía el mensaje (${challengeId}) en WhatsApp e ingresa el código de 6 dígitos`;
       }
       if (otpVerifyControls) otpVerifyControls.hidden = false;
-      window.open(result.whatsappUrl, '_blank', 'noopener');
+      pinInput.required = true;
       pinInput.focus({preventScroll: true});
       return result;
     }
 
-    async function authenticate(code) {
-      if (!challengeToken) {
-        await requestOtp();
     if (requestWhatsappBtn) {
       requestWhatsappBtn.addEventListener('click', async () => {
         authStatus.textContent = '';
         requestWhatsappBtn.disabled = true;
         try {
-          await requestOtpSession();
+          await requestOtp();
         } catch (error) {
           authStatus.textContent = error.message || 'Error al solicitar el código.';
         } finally {
@@ -636,23 +687,22 @@
       });
     }
 
-    async function authenticate(otp) {
-      if (!challengeId) {
-        throw new Error('Primero haz clic en "Solicitar código por WhatsApp".');
+    async function authenticate(code) {
+      if (!challengeToken) {
+        await requestOtp();
       }
       const response = await fetch('/api/auth/verify-otp', {
-      const response = await fetch('/api/otp/verify', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({code, challengeToken})
-        body: JSON.stringify({challengeId, otp})
       });
       const result = await response.json();
       if (!response.ok) {
         throw new Error(result.error || authError);
       }
-      if (result.accessToken) {
-        localStorage.setItem('xv_guest_token', result.accessToken);
+      const sessionToken = result.sessionToken || result.accessToken;
+      if (sessionToken) {
+        saveSessionToken(sessionToken);
       }
       return result;
     }
@@ -716,13 +766,13 @@
     const welcomeButton = document.getElementById('welcome-enter');
     function showPinControls() {
       pinControls.hidden = false;
-      pinInput.focus({preventScroll: true});
+      if (requestWhatsappBtn) requestWhatsappBtn.focus({preventScroll: true});
     }
 
     welcomeButton.focus({preventScroll:true});
     welcomeButton.addEventListener('click', async () => {
       backgroundMusic.play().catch(handleMusicPlaybackError);
-      const savedToken = localStorage.getItem('xv_guest_token');
+      const savedToken = getSessionToken();
       if (savedToken) {
         welcomeButton.disabled = true;
         try {
@@ -739,13 +789,22 @@
             personalPass.hidden = !hasPersonalPass;
             if (!hasPersonalPass) setCompanionOptions(guestMaxCompanions);
             if (result.confirmed) {
-              setConfirmedState(result.checkin_qr, result.party_size);
+              rsvpForm.hidden = true;
+              rsvpIntro.textContent = 'Tu asistencia ya fue confirmada previamente, gracias por acompañarme.';
+              rsvpIntro.classList.add('rsvp-readonly');
+              if (result.checkin_qr) showCheckinQr(result.checkin_qr, result.party_size);
             }
-            welcomeScreen.classList.add('is-open');
-            setInvitationLocked(false);
+            welcomeScreen.classList.add('is-opening');
+            welcomeScreen.inert = true;
+            welcomeScreen.setAttribute('aria-hidden', 'true');
+            document.querySelectorAll('header, main, footer').forEach((element) => { element.inert = false; });
+            document.querySelector('.brand').focus({preventScroll: true});
             return;
           }
-          localStorage.removeItem('xv_guest_token');
+          clearSessionToken();
+          if (!envelopeToken) {
+            envelopeToken = window.location.hash.slice(1).trim();
+          }
         } catch {
           // Si falla la red, mostramos el formulario normal
         } finally {
@@ -756,7 +815,7 @@
       authForm.hidden = false;
       if (turnstileSiteKey) loadTurnstile();
       else showPinControls();
-      if (!invitationToken) authStatus.textContent = 'Este enlace no incluye un token de invitación válido.';
+      if (!envelopeToken) authStatus.textContent = 'Este enlace no incluye un sobre de invitación válido.';
     });
     function handleMusicPlaybackError(error) {
       if (error.name === 'NotAllowedError') {

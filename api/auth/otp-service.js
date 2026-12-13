@@ -1,6 +1,6 @@
 const crypto = require('node:crypto');
 const jwt = require('jsonwebtoken');
-const {decryptPhone} = require('../crypto/phoneCrypto');
+const {decryptPhone, decryptEnvelopePayload} = require('../crypto/phoneCrypto');
 const {sendOtpWhatsApp} = require('./whatsapp');
 
 const REQUEST_COOLDOWN_MS = 60 * 1000;
@@ -65,11 +65,33 @@ function createOtpService({
   }
 
   return {
-    async requestOtp(req, token) {
-      if (typeof token !== 'string' || !token.trim() || token.length > 128) {
+    async requestOtp(req, tokenInput) {
+      let guestToken = '';
+      if (typeof tokenInput === 'object' && tokenInput !== null) {
+        if (tokenInput.envelopeToken) {
+          try {
+            const payload = decryptEnvelopePayload(tokenInput.envelopeToken);
+            guestToken = payload.t;
+          } catch {
+            return {ok: false, status: 400, error: 'Token de sobre inválido.'};
+          }
+        } else if (tokenInput.token) {
+          guestToken = tokenInput.token;
+        }
+      } else if (typeof tokenInput === 'string') {
+        try {
+          const payload = decryptEnvelopePayload(tokenInput);
+          guestToken = payload.t;
+        } catch {
+          guestToken = tokenInput;
+        }
+      }
+
+      if (typeof guestToken !== 'string' || !guestToken.trim() || guestToken.length > 128) {
         return {ok: false, status: 400, error: 'Token de invitación inválido.'};
       }
 
+      const token = guestToken;
       const now = Date.now();
       pruneExpired(requestCooldowns, now);
       const cooldownKey = hashKey(`${getClientIp(req)}\0${token}`);
@@ -198,6 +220,7 @@ function createOtpService({
 
       return {
         ok: true,
+        sessionToken: accessToken,
         accessToken,
         guest,
         tokenHash: authService.hashToken(invitationId)

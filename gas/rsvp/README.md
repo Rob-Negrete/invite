@@ -18,7 +18,7 @@ unset, Node keeps using the local `api/data/rsvps.json` file.
 4. In the roster spreadsheet, create a tab named `Guests` with these columns in order:
 
    ```text
-   token,guest,max_companions,relationship,table,last4_phone,type
+   token,guest,max_companions,relationship,table,last4_phone,type,encrypted_phone,active_devices,token_version,invitation_url
    ```
 
    Set the token and PIN columns to **Plain text** before pasting. Enter companion

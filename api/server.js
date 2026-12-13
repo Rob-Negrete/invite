@@ -13,6 +13,7 @@ const {
   createAuthService
 } = require('./auth/service');
 const {createOtpService} = require('./auth/otp-service');
+const {decryptEnvelopePayload} = require('./crypto/phoneCrypto');
 const {createInvertedOtpService} = require('./auth/inverted-otp-service');
 const {
   extractIncomingMessages,
@@ -34,6 +35,26 @@ const HOST_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const HOST_LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_HOST_LOGIN_ATTEMPTS = 5;
 const MAX_CHECKIN_PEOPLE = 51;
+
+const ENVELOPE_HEADERS = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+  'Pragma': 'no-cache'
+};
+const envelopeRateLimits = new Map();
+
+function isEnvelopeRateLimited(clientIp) {
+  const now = Date.now();
+  const windowMs = 60 * 1000;
+  let records = envelopeRateLimits.get(clientIp) || [];
+  records = records.filter((timestamp) => now - timestamp < windowMs);
+  if (records.length >= 15) {
+    envelopeRateLimits.set(clientIp, records);
+    return true;
+  }
+  records.push(now);
+  envelopeRateLimits.set(clientIp, records);
+  return false;
+}
 const STATIC_ALIASES = new Map([
   ['/', 'app/index-canva.html'],
   ['/index-canva.html', 'app/index-canva.html'],
@@ -758,28 +779,68 @@ function createInvitationServer(options = {}) {
         return;
       }
 
+      if (url.pathname === '/api/envelope' && req.method === 'POST') {
+        const clientIp = req.socket.remoteAddress || 'unknown';
+        if (isEnvelopeRateLimited(clientIp)) {
+          sendJson(res, 429, {error: 'Demasiadas solicitudes.'}, ENVELOPE_HEADERS);
+          return;
+        }
+
+        const expectedApiKey = options.apiKey ?? process.env.API_KEY ?? '';
+        if (expectedApiKey) {
+          const apiKeyHeader = req.headers['x-api-key'];
+          if (typeof apiKeyHeader !== 'string' || !constantTimeStringEquals(apiKeyHeader, expectedApiKey)) {
+            sendJson(res, 401, {error: 'No autorizado.'}, ENVELOPE_HEADERS);
+            return;
+          }
+        }
+
+        let body;
+        try {
+          body = await readRequestJson(req);
+        } catch {
+          sendJson(res, 400, {error: 'Solicitud inválida.'}, ENVELOPE_HEADERS);
+          return;
+        }
+
+        const {envelopeToken} = body || {};
+        if (typeof envelopeToken !== 'string' || !envelopeToken || envelopeToken.length > 512) {
+          sendJson(res, 400, {error: 'Solicitud inválida.'}, ENVELOPE_HEADERS);
+          return;
+        }
+
+        try {
+          const payload = decryptEnvelopePayload(envelopeToken);
+          sendJson(res, 200, {displayName: payload.n}, ENVELOPE_HEADERS);
+        } catch {
+          sendJson(res, 400, {error: 'Solicitud inválida.'}, ENVELOPE_HEADERS);
+        }
+        return;
+      }
+
       if (url.pathname === '/api/auth/request-otp' && req.method === 'POST') {
         if (!isSameOrigin(req)) {
           sendJson(res, 403, {error: 'Origen no permitido.'});
           return;
         }
         const body = await readRequestJson(req);
-        const token = typeof body.token === 'string' ? body.token : '';
+        const {envelopeToken, token, turnstileToken} = body || {};
         const hasTurnstileCookie = Boolean(authService.readSession(req.headers.cookie, 'xv_turnstile_verified'));
-        if (verifyTurnstile && !hasTurnstileCookie && !await verifyTurnstile(body.turnstileToken)) {
+        if (verifyTurnstile && !hasTurnstileCookie && !await verifyTurnstile(turnstileToken)) {
           sendJson(res, 403, {error: 'Completa la verificación de seguridad e inténtalo de nuevo.'});
           return;
         }
-        const result = await otpService.requestOtp(req, token);
+        const inputToken = envelopeToken || token || '';
+        const result = await otpService.requestOtp(req, {envelopeToken, token: inputToken});
         if (!result.ok) {
-          await logAuthFailure(token, 'otp_request_failed');
+          await logAuthFailure(typeof inputToken === 'string' ? inputToken : '', 'otp_request_failed');
           sendJson(res, result.status, {error: result.error});
           return;
         }
         const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
         const turnstileTtlSeconds = 7 * 24 * 60 * 60;
         const turnstileCookie = authService.createSessionCookie(
-          authService.hashToken(token),
+          authService.hashToken(typeof inputToken === 'string' ? inputToken : 'otp_session'),
           Date.now() + turnstileTtlSeconds * 1000
         );
         sendJson(res, 200, {
@@ -804,13 +865,14 @@ function createInvitationServer(options = {}) {
           sendJson(res, result.status, {error: result.error});
           return;
         }
-        const {guest, tokenHash, accessToken} = result;
+        const {guest, tokenHash, sessionToken, accessToken} = result;
         const rsvp = await getRsvp(tokenHash);
         const confirmed = Boolean(rsvp);
         const checkinQr = rsvp?.attendance === 'Sí, asistiré'
           ? await createCheckinQr(req, tokenHash)
           : null;
         sendJson(res, 200, {
+          sessionToken: sessionToken || accessToken,
           accessToken,
           guest: {
             guest: guest.guest,
