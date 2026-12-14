@@ -106,6 +106,12 @@ and anonymous requests through Cloudflare get HTTP 401. A synthetic guest
 can log in through the widget, load the event details and calendar, and
 complete RSVP and check-in.
 
+### Pre-launch mode ("Próximamente")
+
+- `COMING_SOON` (Cloudflare Pages): set to `true` in **Production** to serve [frontend/coming-soon.html](frontend/coming-soon.html) via [functions/_middleware.js](functions/_middleware.js) with `no-store` and `noindex, nofollow` (allowing only visual static assets), and `false` in **Preview**.
+- `INVITATION_PUBLIC` and `PREVIEW_ACCESS_KEY` (Render): set `INVITATION_PUBLIC=false` and a secret `PREVIEW_ACCESS_KEY` to return HTTP 503 on `/api/envelope`, `/api/auth/*`, and guest endpoints unless the `x-preview-key` header matches.
+- Launch order: set `INVITATION_PUBLIC=true` on Render first, then set `COMING_SOON=false` on Cloudflare Pages.
+
 ### Deploy Cloudflare and Render with GitHub Actions
 
 Set the GitHub Actions secret `CLOUDFLARE_API_TOKEN` to a token with Workers

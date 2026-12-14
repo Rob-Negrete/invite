@@ -161,7 +161,7 @@
     <h1 id="welcome-title" class="welcome-title">Mis quince años</h1>
     <p class="welcome-description">Acompáñame a celebrar esta noche inolvidable.</p>
     <button id="welcome-enter" class="welcome-enter" type="button">Abrir invitación <i data-lucide="arrow-right"></i></button>
-    <form id="pin-form" class="welcome-pin-form" data-turnstile-sitekey="" hidden>
+    <form id="pin-form" class="welcome-pin-form" data-turnstile-sitekey="" data-preview-key="" hidden>
      <div id="pin-controls" hidden>
       <button id="request-whatsapp-otp" class="welcome-enter" type="button" style="margin-bottom:14px">Solicitar código por WhatsApp <i data-lucide="message-circle"></i></button>
       <div id="otp-verify-controls" hidden>
@@ -376,9 +376,14 @@
       localStorage.removeItem('xv_guest_token');
     }
 
+    function getApiHeaders(extra = {}) {
+      const previewKey = document.getElementById('pin-form')?.dataset.previewKey || window.PREVIEW_ACCESS_KEY || '';
+      return previewKey ? {...extra, 'x-preview-key': previewKey} : {...extra};
+    }
+
     function getAuthHeaders() {
       const sessionToken = getSessionToken();
-      return sessionToken ? {Authorization: `Bearer ${sessionToken}`} : {};
+      return getApiHeaders(sessionToken ? {Authorization: `Bearer ${sessionToken}`} : {});
     }
 
     function loadEventDetails() {
@@ -620,7 +625,7 @@
       if (envelopeToken) {
         fetch('/api/envelope', {
           method: 'POST',
-          headers: {'Content-Type': 'application/json'},
+          headers: getApiHeaders({'Content-Type': 'application/json'}),
           body: JSON.stringify({envelopeToken})
         })
         .then((res) => {
@@ -656,7 +661,7 @@
       }
       const response = await fetch('/api/auth/request-otp', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: getApiHeaders({'Content-Type': 'application/json'}),
         body: JSON.stringify({envelopeToken, turnstileToken})
       });
       const result = await response.json();
@@ -693,7 +698,7 @@
       }
       const response = await fetch('/api/auth/verify-otp', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: getApiHeaders({'Content-Type': 'application/json'}),
         body: JSON.stringify({code, challengeToken})
       });
       const result = await response.json();

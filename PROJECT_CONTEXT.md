@@ -52,6 +52,8 @@ Set both `GAS_RSVP_URL` and `GAS_RSVP_SECRET` to enable the server-to-server ada
 
 See the [root README](README.md) for startup and the [Apps Script README](gas/rsvp/README.md) for deployment and secrets. Node defaults to port 8000. Use `PUBLIC_BASE_URL` for canonical QR links and `HOST_ACCESS_CODE` to enable host login. Production requires a configured `SESSION_SECRET`; without a configured host code, the host login route returns HTTP 503. Keep real roster data, raw tokens, and secrets out of examples.
 
+For pre-launch gating, set `COMING_SOON=true` in Cloudflare Pages Production (`false` in Preview) and `INVITATION_PUBLIC=false` with `PREVIEW_ACCESS_KEY` on Render (`x-preview-key` header bypass); at launch, enable `INVITATION_PUBLIC=true` before `COMING_SOON=false`.
+
 ## Verification and future scope
 
 Run `npm test` for [the Node integration suite](tests/invitation-api.test.js). It uses synthetic guests, temporary files, and loopback HTTP servers. It covers authentication, RSVP validation and duplicates, QR eligibility, check-in and reentry rules, private-file isolation, and the Apps Script adapter against a simulated endpoint. Live Google Sheets and WhatsApp behavior require separate verification.

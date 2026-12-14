@@ -674,6 +674,26 @@ function createInvitationServer(options = {}) {
         }
       }
 
+      const isPrelaunchLockedRoute = url.pathname === '/api/envelope' ||
+        url.pathname === '/api/auth' ||
+        url.pathname.startsWith('/api/auth/') ||
+        url.pathname === '/api/invitation' ||
+        url.pathname === '/api/event' ||
+        url.pathname === '/api/event/calendar' ||
+        url.pathname === '/api/rsvp' ||
+        url.pathname.startsWith('/api/otp/');
+      if (process.env.INVITATION_PUBLIC === 'false' && isPrelaunchLockedRoute) {
+        const previewKey = req.headers['x-preview-key'];
+        const expectedPreviewKey = process.env.PREVIEW_ACCESS_KEY;
+        if (typeof previewKey !== 'string' ||
+            typeof expectedPreviewKey !== 'string' ||
+            !expectedPreviewKey ||
+            !constantTimeStringEquals(previewKey, expectedPreviewKey)) {
+          sendJson(res, 503, {error: 'Invitación aún no disponible'});
+          return;
+        }
+      }
+
       const guestAuth = otpService.requireGuestAuth(req) || authService.readSession(req.headers.cookie);
       if (req.method === 'GET' && (url.pathname === '/api/event' || url.pathname === '/api/event/calendar') &&
           !guestAuth) {
