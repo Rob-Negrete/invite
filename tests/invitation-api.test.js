@@ -741,3 +741,76 @@ test('requires the Worker credential for the API and Turnstile before checking t
   assert.equal(response.headers.get('set-cookie'), null);
   assert.match((await response.json()).error, /verificación de seguridad/);
 });
+
+test('enforces HTTPS via X-Forwarded-Proto and sends HSTS without preload in production', async () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    const server = createInvitationServer({
+      guests,
+      apiOnly: true,
+      sessionSecret: 'a'.repeat(32)
+    });
+    fixture.extraServers.push(server);
+    await listen(server);
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    const plainHealth = await fetch(`${base}/api/health`);
+    assert.equal(plainHealth.status, 200);
+    assert.equal(plainHealth.headers.get('strict-transport-security'), null);
+
+    const httpsHealth = await fetch(`${base}/api/health`, {
+      headers: {'X-Forwarded-Proto': 'https'}
+    });
+    assert.equal(httpsHealth.status, 200);
+    assert.equal(
+      httpsHealth.headers.get('strict-transport-security'),
+      'max-age=31536000; includeSubDomains'
+    );
+
+    for (const headers of [{}, {'X-Forwarded-Proto': 'http'}]) {
+      const rejected = await fetch(`${base}/api/event`, {headers});
+      assert.equal(rejected.status, 403);
+      assert.deepEqual(await rejected.json(), {error: 'HTTPS requerido.'});
+      assert.equal(rejected.headers.get('strict-transport-security'), null);
+    }
+
+    for (const proto of ['https', 'https, http']) {
+      const allowed = await fetch(`${base}/api/event`, {
+        headers: {'X-Forwarded-Proto': proto}
+      });
+      assert.equal(allowed.status, 401);
+      assert.equal(
+        allowed.headers.get('strict-transport-security'),
+        'max-age=31536000; includeSubDomains'
+      );
+      assert.doesNotMatch(allowed.headers.get('strict-transport-security'), /preload/i);
+    }
+  } finally {
+    if (previousNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = previousNodeEnv;
+    }
+  }
+});
+
+test('rejects HTTP loopback GAS_RSVP_URL in production', () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    assert.throws(() => createInvitationServer({
+      guests,
+      sessionSecret: 'a'.repeat(32),
+      gasRsvpUrl: 'http://127.0.0.1:8080/exec',
+      gasRsvpSecret: 's'.repeat(32)
+    }), /GAS_RSVP_URL must use HTTPS/);
+  } finally {
+    if (previousNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = previousNodeEnv;
+    }
+  }
+});
+

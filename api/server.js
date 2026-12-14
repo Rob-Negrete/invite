@@ -197,10 +197,22 @@ async function readRequestJson(req) {
   return body;
 }
 
-function setSecurityHeaders(res) {
+function isHttpsRequest(req) {
+  if (req.socket?.encrypted) return true;
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  const rawProto = Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto;
+  if (typeof rawProto !== 'string') return false;
+  const clientProto = rawProto.split(',')[0].trim().toLowerCase();
+  return clientProto === 'https';
+}
+
+function setSecurityHeaders(res, isHttps = false) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  if (process.env.NODE_ENV === 'production' && isHttps) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
 }
 
 function sendJson(res, statusCode, payload, headers = {}) {
@@ -579,7 +591,8 @@ function createInvitationServer(options = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
-    setSecurityHeaders(res);
+    const isHttps = isHttpsRequest(req);
+    setSecurityHeaders(res, isHttps);
     let url;
     try {
       url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -591,6 +604,11 @@ function createInvitationServer(options = {}) {
     try {
       if (url.pathname === '/api/health' && req.method === 'GET') {
         sendJson(res, 200, {ok: true});
+        return;
+      }
+
+      if (process.env.NODE_ENV === 'production' && !isHttps) {
+        sendJson(res, 403, {error: 'HTTPS requerido.'});
         return;
       }
 

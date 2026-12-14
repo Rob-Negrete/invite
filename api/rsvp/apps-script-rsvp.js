@@ -13,7 +13,8 @@ function createAppsScriptRsvpStore({url, secret}) {
   } catch {
     throw new Error('GAS_RSVP_URL must be a valid URL.');
   }
-  const isLoopbackHttp = endpoint.protocol === 'http:' &&
+  const isLoopbackHttp = process.env.NODE_ENV !== 'production' &&
+    endpoint.protocol === 'http:' &&
     ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
   if (endpoint.protocol !== 'https:' && !isLoopbackHttp) {
     throw new Error('GAS_RSVP_URL must use HTTPS.');
