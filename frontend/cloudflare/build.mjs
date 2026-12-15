@@ -12,5 +12,6 @@ await mkdir(new URL('host/', dist), {recursive: true});
 await Promise.all([
   writeFile(new URL('index-canva.html', dist), invitationHtml),
   cp(new URL('../app/host-check-in.html', import.meta.url), new URL('host/check-in.html', dist)),
+  cp(new URL('../coming-soon.html', import.meta.url), new URL('coming-soon.html', dist)),
   cp(new URL('../assets/', import.meta.url), new URL('assets/', dist), {recursive: true})
 ]);

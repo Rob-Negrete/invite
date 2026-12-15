@@ -1,6 +1,21 @@
+const VISUAL_STATIC_EXT_RE = /\.(css|woff2?|ttf|svg|png|webp|jpg|ico)$/i;
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    if (env.COMING_SOON === 'true' && !VISUAL_STATIC_EXT_RE.test(url.pathname)) {
+      const assetResponse = await env.ASSETS.fetch(new URL('/coming-soon.html', url));
+      const headers = new Headers(assetResponse.headers);
+      headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+      headers.set('X-Robots-Tag', 'noindex, nofollow');
+
+      return new Response(assetResponse.body, {
+        status: assetResponse.status,
+        statusText: assetResponse.statusText,
+        headers
+      });
+    }
 
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       const origin = request.headers.get('Origin');
