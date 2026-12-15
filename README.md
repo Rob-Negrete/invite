@@ -38,6 +38,12 @@ npm ci
 npm start
 ```
 
+With Infisical Cloud configured, run the local server with secrets injected from the `dev` environment:
+
+```sh
+infisical run --env=dev -- npm start
+```
+
 Run `npm test` to run the integration suite with synthetic guest data.
 
 With `GAS_RSVP_URL` and `GAS_RSVP_SECRET` unset, RSVP and authentication-failure
@@ -135,6 +141,29 @@ the frontend and API contract.
 
 Apps Script retains its separate workflow. See the [Apps Script setup](gas/rsvp/README.md#deploy-with-github-actions)
 for its credentials and existing deployment ID.
+
+### Infrastructure as Code (Terraform, Infisical, and Cloudflare R2)
+
+The `infra/` directory manages Cloudflare Pages, Render (`production` and `preview`),
+and GitHub Actions secrets/variables using Infisical Cloud (`prod`, `preview`,
+and `dev` environments) as the centralized Vault and Cloudflare R2 (`xv-invite-tfstate`)
+as the remote S3 state backend.
+
+1. Initialize the R2 backend by setting `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+   and `AWS_ENDPOINT_URL_S3` (or `-backend-config="endpoints={s3=https://<account_id>.r2.cloudflarestorage.com}"`):
+   ```sh
+   cd infra && terraform init
+   ```
+2. Adopt existing Cloudflare Pages and Render services without recreating them by
+   copying `infra/imports.tf.example` to `infra/imports.tf` with your IDs (and removing
+   it afterward) or running `terraform import`:
+   ```sh
+   terraform import cloudflare_pages_project.invite <cloudflare_account_id>/xv-invite
+   terraform import 'render_web_service.api["production"]' <srv-production-id>
+   terraform import 'render_web_service.api["preview"]' <srv-preview-id>
+   ```
+3. CI automation in `.github/workflows/terraform.yml` runs `terraform plan` on pull
+   requests and `terraform apply -auto-approve` on pushes to `main` touching `infra/**`.
 
 ## Event details and calendar
 

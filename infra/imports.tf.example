@@ -1,0 +1,18 @@
+# Copy this file to infra/imports.tf (and remove it after importing) or run
+# `terraform import` with the IDs of your existing resources so Terraform adopts
+# them without recreating services.
+
+import {
+  to = cloudflare_pages_project.invite
+  id = "<cloudflare_account_id>/xv-invite"
+}
+
+import {
+  to = render_web_service.api["production"]
+  id = "<srv-production-id>"
+}
+
+import {
+  to = render_web_service.api["preview"]
+  id = "<srv-preview-id>"
+}

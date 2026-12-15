@@ -11,6 +11,7 @@ XV Invite is a guest-specific quinceañera invitation, RSVP form, and event chec
 | HTTP routes, QR generation, and local storage | [api/server.js](api/server.js) |
 | Guest schema, PIN verification, and guest sessions | [api/auth/service.js](api/auth/service.js) |
 | Google storage adapter and endpoint | [api/rsvp/apps-script-rsvp.js](api/rsvp/apps-script-rsvp.js), [gas/rsvp/Code.gs](gas/rsvp/Code.gs) |
+| Infrastructure as Code (Terraform, Infisical, R2) | [infra/versions.tf](infra/versions.tf), [infra/vault.tf](infra/vault.tf) |
 
 ## Guest list and invitation
 

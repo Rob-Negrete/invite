@@ -16,8 +16,8 @@ concurrency:
   group: deploy-apps-script
 
 jobs:
-  deploy:
-    if: github.ref == 'refs/heads/main'
+  syntax:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -29,16 +29,42 @@ jobs:
       - name: Check Apps Script syntax
         working-directory: gas/rsvp
         run: node --check < Code.gs
-      - name: Update the existing deployment
+
+  deploy:
+    needs: syntax
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - env_name: production
+            script_id: ${{ vars.GAS_SCRIPT_ID_PROD }}
+            deployment_id: ${{ vars.GAS_DEPLOYMENT_ID_PROD }}
+          - env_name: preview
+            script_id: ${{ vars.GAS_SCRIPT_ID_PREVIEW }}
+            deployment_id: ${{ vars.GAS_DEPLOYMENT_ID_PREVIEW }}
+          - env_name: development
+            script_id: ${{ vars.GAS_SCRIPT_ID_DEV }}
+            deployment_id: ${{ vars.GAS_DEPLOYMENT_ID_DEV }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Update ${{ matrix.env_name }} deployment
         working-directory: gas/rsvp
         env:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
-          GAS_SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID }}
-          GAS_DEPLOYMENT_ID: ${{ vars.GAS_DEPLOYMENT_ID }}
+          GAS_ENV: ${{ matrix.env_name }}
+          GAS_SCRIPT_ID: ${{ matrix.script_id }}
+          GAS_DEPLOYMENT_ID: ${{ matrix.deployment_id }}
         run: |
           : "${CLASPRC_JSON:?Set the CLASPRC_JSON secret}"
-          : "${GAS_SCRIPT_ID:?Set the GAS_SCRIPT_ID repository variable}"
-          : "${GAS_DEPLOYMENT_ID:?Set the GAS_DEPLOYMENT_ID repository variable}"
+          : "${GAS_SCRIPT_ID:?Set the GAS_SCRIPT_ID variable for ${GAS_ENV}}"
+          : "${GAS_DEPLOYMENT_ID:?Set the GAS_DEPLOYMENT_ID variable for ${GAS_ENV}}"
           umask 077
           trap 'rm -f .clasp.json "${RUNNER_TEMP}/invite-clasprc.json"' EXIT
           node - "${RUNNER_TEMP}/invite-clasprc.json" <<'NODE'
