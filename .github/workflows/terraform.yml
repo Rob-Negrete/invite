@@ -8,9 +8,6 @@ on:
       - '.github/workflows/terraform.yml'
   pull_request:
     branches: [main]
-    paths:
-      - 'infra/**'
-      - '.github/workflows/terraform.yml'
   workflow_dispatch:
     inputs:
       action:
@@ -25,8 +22,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: terraform
-  cancel-in-progress: false
+  group: terraform-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   terraform:
@@ -51,24 +48,46 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Detect infrastructure changes
+        id: detect
+        working-directory: .
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git diff --name-only "$PR_BASE" "$GITHUB_SHA" | grep -Eq '^(infra/|\.github/workflows/terraform\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: hashicorp/setup-terraform@v3
+        if: steps.detect.outputs.run == 'true'
         with:
           terraform_version: '1.11.4'
 
       - name: Check formatting
+        if: steps.detect.outputs.run == 'true'
         run: terraform fmt -check -recursive
 
       - name: Initialize Terraform (R2 S3 backend)
+        if: steps.detect.outputs.run == 'true'
         run: terraform init
 
       - name: Validate configuration
+        if: steps.detect.outputs.run == 'true'
         run: terraform validate
 
       - name: Plan infrastructure changes
-        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.action == 'plan')
+        if: steps.detect.outputs.run == 'true' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.action == 'plan'))
         run: terraform plan -no-color
 
       - name: Apply infrastructure changes
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.action == 'apply')
+        if: steps.detect.outputs.run == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.action == 'apply'))
         run: terraform apply -auto-approve -no-color
