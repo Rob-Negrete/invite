@@ -8,7 +8,7 @@ locals {
     }
     preview = {
       service_name = "xv-invite-api-preview"
-      branch       = "preview"
+      branch       = "main"
       secrets      = local.preview_secrets
     }
   }

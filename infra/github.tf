@@ -25,9 +25,9 @@ locals {
 resource "github_actions_secret" "managed" {
   for_each = local.github_secrets
 
-  repository      = var.github_repo
-  secret_name     = each.key
-  value = each.value
+  repository  = var.github_repo
+  secret_name = each.key
+  value       = each.value
 }
 
 resource "github_actions_variable" "managed" {

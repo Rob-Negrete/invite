@@ -7,54 +7,114 @@ on:
       - 'gas/rsvp/*.gs'
       - 'gas/rsvp/appsscript.json'
       - '.github/workflows/deploy-apps-script.yml'
+    tags:
+      - 'v*'
   workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        default: non-prod
+        options:
+          - non-prod
+          - preview
+          - development
+          - production
+          - all
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-apps-script
+  group: deploy-apps-script-${{ github.ref_type == 'tag' && 'production' || (inputs.environment || 'non-prod') }}
+  cancel-in-progress: false
 
 jobs:
   syntax:
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    outputs:
+      deploy_prod: ${{ steps.resolve.outputs.deploy_prod }}
+      deploy_preview: ${{ steps.resolve.outputs.deploy_preview }}
+      deploy_dev: ${{ steps.resolve.outputs.deploy_dev }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
       - name: Check Apps Script syntax
         working-directory: gas/rsvp
         run: node --check < Code.gs
+      - name: Resolve target environments
+        id: resolve
+        env:
+          INPUT_ENV: ${{ inputs.environment }}
+        run: |
+          prod=false
+          preview=false
+          dev=false
+
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            git fetch origin main --depth=50
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+              echo "Error: tag $GITHUB_REF must point to a commit on main" >&2
+              exit 1
+            }
+            prod=true
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            case "${INPUT_ENV:-non-prod}" in
+              non-prod) preview=true; dev=true ;;
+              preview) preview=true ;;
+              development) dev=true ;;
+              production) prod=true ;;
+              all) prod=true; preview=true; dev=true ;;
+              *) exit 1 ;;
+            esac
+          else
+            preview=true
+            dev=true
+          fi
+
+          printf 'deploy_prod=%s\ndeploy_preview=%s\ndeploy_dev=%s\n' "$prod" "$preview" "$dev" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: syntax
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && needs.syntax.result == 'success' &&
+      (needs.syntax.outputs.deploy_prod == 'true' ||
+       needs.syntax.outputs.deploy_preview == 'true' ||
+       needs.syntax.outputs.deploy_dev == 'true')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
           - env_name: production
+            enabled_output: deploy_prod
             script_id: ${{ vars.GAS_SCRIPT_ID_PROD }}
             deployment_id: ${{ vars.GAS_DEPLOYMENT_ID_PROD }}
           - env_name: preview
+            enabled_output: deploy_preview
             script_id: ${{ vars.GAS_SCRIPT_ID_PREVIEW }}
             deployment_id: ${{ vars.GAS_DEPLOYMENT_ID_PREVIEW }}
           - env_name: development
+            enabled_output: deploy_dev
             script_id: ${{ vars.GAS_SCRIPT_ID_DEV }}
             deployment_id: ${{ vars.GAS_DEPLOYMENT_ID_DEV }}
     steps:
       - uses: actions/checkout@v6
+        if: needs.syntax.outputs[matrix.enabled_output] == 'true'
         with:
           persist-credentials: false
       - uses: actions/setup-node@v6
+        if: needs.syntax.outputs[matrix.enabled_output] == 'true'
         with:
           node-version: '24'
       - name: Update ${{ matrix.env_name }} deployment
+        if: needs.syntax.outputs[matrix.enabled_output] == 'true'
         working-directory: gas/rsvp
         env:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
