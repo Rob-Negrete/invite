@@ -36,6 +36,12 @@ const HOST_LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_HOST_LOGIN_ATTEMPTS = 5;
 const MAX_CHECKIN_PEOPLE = 51;
 
+function isDeployedEnvironment() {
+  return ['production', 'preview'].includes(process.env.NODE_ENV) ||
+    Boolean(process.env.RENDER) ||
+    Boolean(process.env.GAS_RSVP_URL);
+}
+
 const ENVELOPE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, private',
   'Pragma': 'no-cache'
@@ -210,7 +216,7 @@ function setSecurityHeaders(res, isHttps = false) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  if (process.env.NODE_ENV === 'production' && isHttps) {
+  if (isDeployedEnvironment() && isHttps) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
 }
@@ -334,6 +340,7 @@ async function serveStatic(req, res, pathname, staticRoot) {
 }
 
 function createInvitationServer(options = {}) {
+  const isDeployed = isDeployedEnvironment();
   const {event, calendar} = createEventDetails(options.eventEnvironment);
   const dataFile = options.dataFile || DEFAULT_DATA_FILE;
   const rsvpFile = options.rsvpFile || DEFAULT_RSVP_FILE;
@@ -355,8 +362,8 @@ function createInvitationServer(options = {}) {
       throw new Error('PUBLIC_BASE_URL must be a valid URL.');
     }
     if (!['http:', 'https:'].includes(publicBaseUrl.protocol) ||
-        (process.env.NODE_ENV === 'production' && publicBaseUrl.protocol !== 'https:')) {
-      throw new Error('PUBLIC_BASE_URL must use HTTPS in production.');
+        (isDeployed && publicBaseUrl.protocol !== 'https:')) {
+      throw new Error('PUBLIC_BASE_URL must use HTTPS in deployed environments.');
     }
   }
   const originToken = options.originToken ?? process.env.WORKER_ORIGIN_TOKEN ?? '';
@@ -381,9 +388,9 @@ function createInvitationServer(options = {}) {
     : null;
   const configuredSessionSecret = options.sessionSecret ?? process.env.SESSION_SECRET;
   const sessionSecret = configuredSessionSecret ??
-    (process.env.NODE_ENV === 'production' ? '' : crypto.randomBytes(32).toString('hex'));
+    (isDeployed ? '' : crypto.randomBytes(32).toString('hex'));
   if (typeof sessionSecret !== 'string' || sessionSecret.length < 32) {
-    throw new Error('SESSION_SECRET must contain at least 32 characters in production.');
+    throw new Error('SESSION_SECRET must contain at least 32 characters in deployed environments.');
   }
   const logger = options.logger || (appsScriptRsvpStore
     ? (event) => appsScriptRsvpStore.logEvent(event)
@@ -550,14 +557,14 @@ function createInvitationServer(options = {}) {
   }
 
   async function createCheckinQr(req, tokenHash) {
-    if (process.env.NODE_ENV === 'production' && !configuredPublicBaseUrl && !req.headers.origin) {
-      throw new Error('PUBLIC_BASE_URL is required to generate production check-in QR codes.');
+    if (isDeployed && !configuredPublicBaseUrl && !req.headers.origin) {
+      throw new Error('PUBLIC_BASE_URL is required to generate deployed check-in QR codes.');
     }
     const origin = configuredPublicBaseUrl
       ? new URL(configuredPublicBaseUrl).origin
       : req.headers.origin
         ? new URL(req.headers.origin).origin
-        : `${process.env.NODE_ENV === 'production' ? 'https' : 'http'}://${req.headers.host || 'localhost'}`;
+        : `${isDeployed ? 'https' : 'http'}://${req.headers.host || 'localhost'}`;
     const ticketUrl = new URL('/host/check-in', origin);
     ticketUrl.searchParams.set('ticket', tokenHash);
     return QRCode.toDataURL(ticketUrl.href, {
@@ -607,7 +614,7 @@ function createInvitationServer(options = {}) {
         return;
       }
 
-      if (process.env.NODE_ENV === 'production' && !isHttps) {
+      if (isDeployed && !isHttps) {
         sendJson(res, 403, {error: 'HTTPS requerido.'});
         return;
       }
@@ -775,7 +782,7 @@ function createInvitationServer(options = {}) {
           return;
         }
         const session = invertedOtpService.createSession();
-        const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        const secureCookie = isDeployed ? '; Secure' : '';
         const turnstileTtlSeconds = 7 * 24 * 60 * 60;
         const turnstileCookie = authService.createSessionCookie(
           authService.hashToken(session.challengeId),
@@ -875,7 +882,7 @@ function createInvitationServer(options = {}) {
           sendJson(res, result.status, {error: result.error});
           return;
         }
-        const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        const secureCookie = isDeployed ? '; Secure' : '';
         const turnstileTtlSeconds = 7 * 24 * 60 * 60;
         const turnstileCookie = authService.createSessionCookie(
           authService.hashToken(typeof inputToken === 'string' ? inputToken : 'otp_session'),
@@ -952,7 +959,7 @@ function createInvitationServer(options = {}) {
           : null;
         const expiresAt = Date.now() + SESSION_TTL_MS;
         const sessionCookie = authService.createSessionCookie(tokenHash, expiresAt);
-        const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        const secureCookie = isDeployed ? '; Secure' : '';
         sendJson(res, 200, {
           guest: {
             guest: guest.guest,
@@ -1050,7 +1057,7 @@ function createInvitationServer(options = {}) {
         hostLoginAttempts.delete(clientAddress);
         const expiresAt = Date.now() + HOST_SESSION_TTL_MS;
         const signedSession = createHostSession(sessionSecret, expiresAt);
-        const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        const secureCookie = isDeployed ? '; Secure' : '';
         sendJson(res, 200, {ok: true}, {
           'Set-Cookie': `${HOST_SESSION_COOKIE}=${signedSession}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${HOST_SESSION_TTL_MS / 1000}${secureCookie}`
         });
@@ -1062,7 +1069,7 @@ function createInvitationServer(options = {}) {
           sendJson(res, 403, {error: 'Origen no permitido.'});
           return;
         }
-        const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        const secureCookie = isDeployed ? '; Secure' : '';
         sendJson(res, 200, {ok: true}, {
           'Set-Cookie': `${HOST_SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookie}`
         });
@@ -1180,7 +1187,7 @@ async function createProductionServer() {
   const gasRsvpUrl = process.env.GAS_RSVP_URL;
   const gasRsvpSecret = process.env.GAS_RSVP_SECRET;
   if (!gasRsvpUrl || !gasRsvpSecret) {
-    throw new Error('GAS_RSVP_URL and GAS_RSVP_SECRET are required in production.');
+    throw new Error('GAS_RSVP_URL and GAS_RSVP_SECRET are required in deployed environments.');
   }
 
   const store = createAppsScriptRsvpStore({url: gasRsvpUrl, secret: gasRsvpSecret});
@@ -1194,7 +1201,7 @@ if (require.main === module) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error('PORT debe ser un puerto válido.');
   }
-  const start = process.env.NODE_ENV === 'production' ? createProductionServer : createInvitationServer;
+  const start = isDeployedEnvironment() ? createProductionServer : createInvitationServer;
   Promise.resolve().then(() => start()).then((server) => {
     server.listen(port, host, () => {
       const address = server.address();
