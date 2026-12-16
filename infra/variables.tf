@@ -30,10 +30,15 @@ variable "cloudflare_account_id" {
   type        = string
 }
 
-variable "cloudflare_pages_project_name" {
-  description = "Cloudflare Pages project name."
+variable "cloudflare_zone_id" {
+  description = "Cloudflare DNS Zone ID for los-xv-de-lory.online."
   type        = string
-  default     = "xv-invite"
+}
+
+variable "domain_name" {
+  description = "Root domain name for the invitation."
+  type        = string
+  default     = "los-xv-de-lory.online"
 }
 
 variable "render_owner_id" {

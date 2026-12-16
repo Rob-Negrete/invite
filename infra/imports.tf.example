@@ -1,10 +1,14 @@
-# Copy this file to infra/imports.tf (and remove it after importing) or run
-# `terraform import` with the IDs of your existing resources so Terraform adopts
-# them without recreating services.
+# Copia este archivo a infra/imports.tf (y bórralo tras importar) para adoptar
+# los recursos existentes sin destruirlos ni recrearlos.
 
 import {
-  to = cloudflare_pages_project.invite
-  id = "<cloudflare_account_id>/xv-invite"
+  to = cloudflare_workers_domain.custom_domain["prod"]
+  id = "<cloudflare_account_id>/<worker_domain_id_prod>"
+}
+
+import {
+  to = cloudflare_workers_domain.custom_domain["preview"]
+  id = "<cloudflare_account_id>/<worker_domain_id_preview>"
 }
 
 import {

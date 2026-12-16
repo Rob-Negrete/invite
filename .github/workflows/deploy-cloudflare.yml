@@ -101,7 +101,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Build frontend
+      - name: Build Production frontend
         env:
           API_ORIGIN: ${{ vars.API_ORIGIN }}
           TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
@@ -109,21 +109,38 @@ jobs:
           : "${TURNSTILE_SITE_KEY:?Set the TURNSTILE_SITE_KEY repository variable}"
           node -e 'const url = new URL(process.env.API_ORIGIN); if (url.protocol !== "https:" || url.origin !== process.env.API_ORIGIN || !url.hostname.endsWith(".onrender.com")) throw new Error("Set API_ORIGIN to the HTTPS Render origin");'
           node frontend/cloudflare/build.mjs
-      - name: Deploy Worker
+      - name: Deploy Production Worker
         uses: cloudflare/wrangler-action@v4
-        id: deploy
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: '4.136.3'
-          command: deploy --config frontend/cloudflare/wrangler.jsonc --var API_ORIGIN:${{ vars.API_ORIGIN }}
-      - name: Verify the public invitation and check-in
+          command: deploy --config frontend/cloudflare/wrangler.jsonc --var API_ORIGIN:${{ vars.API_ORIGIN }} --var COMING_SOON:true
+      - name: Build Preview frontend
+        if: vars.API_ORIGIN_PREVIEW != ''
         env:
-          WORKER_URL: ${{ steps.deploy.outputs.deployment-url }}
+          API_ORIGIN: ${{ vars.API_ORIGIN_PREVIEW }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY_PREVIEW }}
         run: |
-          : "${WORKER_URL:?Wrangler did not report the Worker URL}"
-          curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 20 --output /dev/null "${WORKER_URL%/}/"
-          curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 20 --output /dev/null "${WORKER_URL%/}/host/check-in"
+          : "${TURNSTILE_SITE_KEY:?Set the TURNSTILE_SITE_KEY_PREVIEW repository variable}"
+          node -e 'const url = new URL(process.env.API_ORIGIN); if (url.protocol !== "https:" || url.origin !== process.env.API_ORIGIN || !url.hostname.endsWith(".onrender.com")) throw new Error("Set API_ORIGIN_PREVIEW to the HTTPS Render origin");'
+          node frontend/cloudflare/build.mjs
+      - name: Deploy Preview Worker
+        if: vars.API_ORIGIN_PREVIEW != ''
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.136.3'
+          command: deploy --config frontend/cloudflare/wrangler.jsonc --env preview --var API_ORIGIN:${{ vars.API_ORIGIN_PREVIEW }} --var COMING_SOON:false
+      - name: Verify Production and Preview domains
+        run: |
+          curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 20 --output /dev/null "https://los-xv-de-lory.online/"
+          curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 20 --output /dev/null "https://los-xv-de-lory.online/host/check-in"
+          if [ -n "${{ vars.API_ORIGIN_PREVIEW }}" ]; then
+            status=$(curl --silent --output /dev/null --write-out "%{http_code}" --max-time 20 "https://preview.los-xv-de-lory.online/")
+            test "$status" = "200" -o "$status" = "302"
+          fi
 
   render:
     needs: [changes, test, cloudflare]
@@ -140,9 +157,16 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Deploy and verify Render
+      - name: Deploy and verify Production Render
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
           API_ORIGIN: ${{ vars.API_ORIGIN }}
+        run: node .github/scripts/deploy-render.mjs
+      - name: Deploy and verify Preview Render
+        if: vars.RENDER_SERVICE_ID_PREVIEW != '' && vars.API_ORIGIN_PREVIEW != ''
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID_PREVIEW }}
+          API_ORIGIN: ${{ vars.API_ORIGIN_PREVIEW }}
         run: node .github/scripts/deploy-render.mjs

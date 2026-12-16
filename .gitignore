@@ -11,3 +11,6 @@ node_modules/
 .clasprc.json
 .dev.vars
 .dev.vars.*
+infra/imports.tf
+infra/tfplan
+**/.terraform/

@@ -6,16 +6,19 @@ locals {
   }
 
   github_variables = {
-    CLOUDFLARE_ACCOUNT_ID     = var.cloudflare_account_id
-    API_ORIGIN                = local.prod_secrets["API_ORIGIN"]
-    TURNSTILE_SITE_KEY        = local.prod_secrets["TURNSTILE_SITE_KEY"]
-    RENDER_SERVICE_ID         = render_web_service.api["production"].id
-    GAS_SCRIPT_ID_PROD        = local.prod_secrets["GAS_SCRIPT_ID"]
-    GAS_SCRIPT_ID_PREVIEW     = local.preview_secrets["GAS_SCRIPT_ID"]
-    GAS_SCRIPT_ID_DEV         = local.dev_secrets["GAS_SCRIPT_ID"]
-    GAS_DEPLOYMENT_ID_PROD    = local.prod_secrets["GAS_DEPLOYMENT_ID"]
-    GAS_DEPLOYMENT_ID_PREVIEW = local.preview_secrets["GAS_DEPLOYMENT_ID"]
-    GAS_DEPLOYMENT_ID_DEV     = local.dev_secrets["GAS_DEPLOYMENT_ID"]
+    CLOUDFLARE_ACCOUNT_ID      = var.cloudflare_account_id
+    API_ORIGIN                 = local.prod_secrets["API_ORIGIN"]
+    API_ORIGIN_PREVIEW         = local.preview_secrets["API_ORIGIN"]
+    TURNSTILE_SITE_KEY         = local.prod_secrets["TURNSTILE_SITE_KEY"]
+    TURNSTILE_SITE_KEY_PREVIEW = coalesce(try(local.preview_secrets["TURNSTILE_SITE_KEY"], ""), local.prod_secrets["TURNSTILE_SITE_KEY"])
+    RENDER_SERVICE_ID          = render_web_service.api["production"].id
+    RENDER_SERVICE_ID_PREVIEW  = render_web_service.api["preview"].id
+    GAS_SCRIPT_ID_PROD         = local.prod_secrets["GAS_SCRIPT_ID"]
+    GAS_SCRIPT_ID_PREVIEW      = local.preview_secrets["GAS_SCRIPT_ID"]
+    GAS_SCRIPT_ID_DEV          = local.dev_secrets["GAS_SCRIPT_ID"]
+    GAS_DEPLOYMENT_ID_PROD     = local.prod_secrets["GAS_DEPLOYMENT_ID"]
+    GAS_DEPLOYMENT_ID_PREVIEW  = local.preview_secrets["GAS_DEPLOYMENT_ID"]
+    GAS_DEPLOYMENT_ID_DEV      = local.dev_secrets["GAS_DEPLOYMENT_ID"]
   }
 }
 
@@ -24,7 +27,7 @@ resource "github_actions_secret" "managed" {
 
   repository      = var.github_repo
   secret_name     = each.key
-  plaintext_value = each.value
+  value = each.value
 }
 
 resource "github_actions_variable" "managed" {

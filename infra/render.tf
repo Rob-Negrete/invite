@@ -1,7 +1,8 @@
+// render.tf
 locals {
   render_environments = {
     production = {
-      service_name = "xv-invite-api"
+      service_name = "invite"
       branch       = "main"
       secrets      = local.prod_secrets
     }
@@ -32,6 +33,19 @@ resource "render_web_service" "api" {
     }
   }
 
+  lifecycle {
+    ignore_changes = [
+      runtime_source,
+      env_vars,
+    ]
+  }
+}
+
+resource "render_env_group" "api" {
+  for_each = toset(["production", "preview"])
+
+  name = "${local.render_environments[each.key].service_name}-env"
+
   env_vars = {
     for key in local.render_secret_keys :
     key => {
@@ -39,8 +53,11 @@ resource "render_web_service" "api" {
     }
     if contains(keys(local.render_environments[each.key].secrets), key)
   }
+}
 
-  lifecycle {
-    ignore_changes = [runtime_source]
-  }
+resource "render_env_group_link" "api" {
+  for_each = toset(["production", "preview"])
+
+  env_group_id = render_env_group.api[each.key].id
+  service_ids  = [render_web_service.api[each.key].id]
 }
