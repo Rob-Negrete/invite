@@ -1,14 +1,20 @@
 const WHATSAPP_API_VERSION = process.env.WHATSAPP_API_VERSION || 'v21.0';
 
+function isDeployedEnvironment() {
+  return ['production', 'preview'].includes(process.env.NODE_ENV) ||
+    Boolean(process.env.RENDER) ||
+    Boolean(process.env.GAS_RSVP_URL);
+}
+
 async function sendOtpWhatsApp(plainPhone, otp) {
-  const token = process.env.WHATSAPP_TOKEN;
+  const token = process.env.WHATSAPP_ACCESS_TOKEN || process.env.WHATSAPP_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const templateName = process.env.WHATSAPP_TEMPLATE_NAME || 'otp_verification';
   const templateLang = process.env.WHATSAPP_TEMPLATE_LANG || 'es_MX';
 
   if (!token || !phoneNumberId) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('WHATSAPP_TOKEN y WHATSAPP_PHONE_NUMBER_ID son obligatorios en producción.');
+    if (isDeployedEnvironment() && process.env.WHATSAPP_MOCK !== 'true') {
+      throw new Error('WHATSAPP_TOKEN y WHATSAPP_PHONE_NUMBER_ID son obligatorios en entornos desplegados.');
     }
     const masked = `******${String(plainPhone).slice(-4)}`;
     console.log(`[WhatsApp Mock] OTP ${otp} enviado a ${masked}`);
@@ -61,8 +67,8 @@ async function sendTextWhatsApp(toPhone, bodyText) {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
 
   if (!token || !phoneNumberId) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('WHATSAPP_ACCESS_TOKEN y WHATSAPP_PHONE_NUMBER_ID son obligatorios en producción.');
+    if (isDeployedEnvironment() && process.env.WHATSAPP_MOCK !== 'true') {
+      throw new Error('WHATSAPP_ACCESS_TOKEN y WHATSAPP_PHONE_NUMBER_ID son obligatorios en entornos desplegados.');
     }
     const masked = `******${String(toPhone).slice(-4)}`;
     console.log(`[WhatsApp Mock Text] a ${masked}: ${bodyText}`);
