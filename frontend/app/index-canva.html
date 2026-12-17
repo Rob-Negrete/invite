@@ -50,12 +50,14 @@
     .welcome-enter:hover{background:transparent;color:var(--gold)}
     .welcome-enter svg{width:16px;height:16px}
     .welcome-enter:disabled{opacity:.7;cursor:wait}
-    #welcome-enter[hidden],#pin-form[hidden],#companions-control[hidden],#personal-pass[hidden],#whatsapp-otp-link[hidden]{display:none}
+    #welcome-enter[hidden],#pin-form[hidden],#companions-control[hidden],#personal-pass[hidden],#whatsapp-otp-link[hidden],#request-whatsapp-otp[hidden],#otp-verify-controls[hidden]{display:none}
     .welcome-pin-form{max-width:330px;margin:22px auto 0;text-align:left}
     .welcome-pin-form label{display:block;margin-bottom:9px;color:var(--gold);font-size:12px;font-weight:700;letter-spacing:.08em}
     .welcome-pin-form input{width:100%;padding:14px;border:1px solid #d9ba8288;border-radius:2px;background:#3d0a1b;color:var(--cream);font:inherit;letter-spacing:.3em;text-align:center}
     .welcome-pin-form input:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
     .welcome-pin-form button,.welcome-pin-form .welcome-enter{width:100%;margin-top:12px}
+    .otp-resend-link{display:block;width:100%;margin-top:10px;padding:6px;border:0;background:transparent;color:var(--gold);font-size:12px;text-decoration:underline;cursor:pointer;opacity:.85;text-align:center}
+    .otp-resend-link:hover{opacity:1}
     #guest-turnstile:not([hidden]){margin-top:12px}
     .auth-status{min-height:1.5em;margin:12px 0 0;color:var(--gold);font-size:13px;line-height:1.5;text-align:center}
     .rsvp-readonly{max-width:630px;margin:25px auto 0;padding:24px;border:1px solid #d9ba8288;color:var(--gold);line-height:1.7;text-align:center}
@@ -163,12 +165,12 @@
     <button id="welcome-enter" class="welcome-enter" type="button">Abrir invitación <i data-lucide="arrow-right"></i></button>
     <form id="pin-form" class="welcome-pin-form" data-turnstile-sitekey="" data-preview-key="" hidden>
      <div id="pin-controls" hidden>
-      <button id="request-whatsapp-otp" class="welcome-enter" type="button" style="margin-bottom:14px">Solicitar código por WhatsApp <i data-lucide="message-circle"></i></button>
       <a id="whatsapp-otp-link" class="welcome-enter" href="#" target="_blank" rel="noopener noreferrer" style="margin-bottom:14px;text-decoration:none" hidden>Enviar mensaje por WhatsApp <i data-lucide="external-link"></i></a>
       <div id="otp-verify-controls" hidden>
-       <label id="otp-label" for="pin-input">Ingresa el código de 6 dígitos que recibiste en WhatsApp</label>
-       <input id="pin-input" name="pin" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
+       <label id="otp-label" for="pin-input">Escribe el código de 6 dígitos que recibirás en WhatsApp</label>
+       <input id="pin-input" name="pin" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="123456" autocomplete="one-time-code">
        <button class="welcome-enter" type="submit">Verificar código <i data-lucide="arrow-right"></i></button>
+       <button id="request-whatsapp-otp" class="otp-resend-link" type="button">Generar nuevo código</button>
       </div>
      </div>
      <p id="auth-status" class="auth-status" role="status" aria-live="polite"></p>
@@ -567,6 +569,12 @@
 
     function loadTurnstile() {
       authButton.disabled = true;
+      if (turnstileWidget !== undefined && window.turnstile) {
+        setTurnstileStatus('Verificando seguridad…');
+        turnstileContainer.hidden = false;
+        window.turnstile.reset(turnstileWidget);
+        return;
+      }
       setTurnstileStatus('Verificando seguridad…');
       const script = document.createElement('script');
       const showError = (code) => {
@@ -588,12 +596,13 @@
             action: 'guest_login',
             size: 'flexible',
             appearance: 'always',
-            callback: (token) => {
+            callback: async (token) => {
               turnstileToken = token;
               turnstileContainer.hidden = true;
-              authButton.disabled = authenticating;
               setTurnstileStatus('');
-              if (!authenticating) showPinControls();
+              if (!authenticating) {
+                await startOtpFlow(false);
+              }
             },
             'expired-callback': () => {
               turnstileToken = undefined;
@@ -657,17 +666,22 @@
     const otpVerifyControls = document.getElementById('otp-verify-controls');
 
     async function requestOtp() {
-      if (turnstileSiteKey && !turnstileToken) throw new Error(turnstileError);
       const response = await fetch('/api/otp/session', {
         method: 'POST',
         headers: getApiHeaders({'Content-Type': 'application/json'}),
         body: JSON.stringify({turnstileToken})
       });
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
+      if (response.status === 403 && turnstileSiteKey) {
+        const error = new Error(result.error || turnstileError);
+        error.needsTurnstile = true;
+        throw error;
+      }
       if (!response.ok) {
         throw new Error(result.error || 'No se pudo iniciar la verificación por WhatsApp.');
       }
       challengeId = result.challengeId;
+      pinControls.hidden = false;
       if (whatsappOtpLink && result.whatsappUrl) {
         whatsappOtpLink.href = result.whatsappUrl;
         whatsappOtpLink.hidden = false;
@@ -676,30 +690,50 @@
         otpLabel.textContent = `Envía el mensaje en WhatsApp (${challengeId}) y escribe el código de 6 dígitos que recibirás`;
       }
       if (otpVerifyControls) otpVerifyControls.hidden = false;
+      pinInput.value = '';
       pinInput.required = true;
-      pinInput.focus({preventScroll: true});
+      authButton.disabled = false;
       return result;
+    }
+
+    async function startOtpFlow(allowTurnstileFallback = true) {
+      authStatus.textContent = '';
+      try {
+        await requestOtp();
+      } catch (error) {
+        if (error.needsTurnstile && allowTurnstileFallback && turnstileSiteKey) {
+          pinControls.hidden = true;
+          loadTurnstile();
+          return;
+        }
+        authStatus.textContent = error.message || 'Error al solicitar el código.';
+      }
     }
 
     if (requestWhatsappBtn) {
       requestWhatsappBtn.addEventListener('click', async () => {
-        authStatus.textContent = '';
         requestWhatsappBtn.disabled = true;
         try {
-          await requestOtp();
-        } catch (error) {
-          authStatus.textContent = error.message || 'Error al solicitar el código.';
+          await startOtpFlow(true);
         } finally {
           requestWhatsappBtn.disabled = false;
         }
       });
     }
 
+    pinInput.addEventListener('input', () => {
+      const digits = pinInput.value.replace(/\D/g, '').slice(0, 6);
+      pinInput.value = digits;
+      if (digits.length === 6 && challengeId && !authenticating) {
+        authForm.requestSubmit();
+      }
+    });
+
     async function authenticate(code) {
       if (!challengeId) {
         throw new Error('Primero solicita el código por WhatsApp.');
       }
-      const otp = String(code || '').trim();
+      const otp = String(code || '').replace(/\D/g, '').trim();
       const response = await fetch('/api/otp/verify', {
         method: 'POST',
         headers: getApiHeaders({'Content-Type': 'application/json'}),
@@ -750,21 +784,12 @@
         document.querySelector('.brand').focus({preventScroll: true});
       } catch (error) {
         backgroundMusic.pause();
-        authStatus.textContent = (error.message === authError || error.message === turnstileError)
-          ? error.message
-          : 'Parece que tenemos un problema con la plataforma, por favor comunícate con los organizadores para ayudarte a resolverlo.';
+        authStatus.textContent = error.message || authError;
         console.error('No se pudo autenticar la invitación.', error);
         pinInput.focus();
       } finally {
         authenticating = false;
-        if (turnstileSiteKey && !authenticated && turnstileWidget !== undefined) {
-          turnstileToken = undefined;
-          pinControls.hidden = true;
-          setTurnstileStatus('Verificando seguridad…');
-          turnstileContainer.hidden = false;
-          window.turnstile.reset(turnstileWidget);
-        }
-        authButton.disabled = Boolean(turnstileSiteKey && !turnstileToken);
+        authButton.disabled = false;
       }
     });
 
@@ -773,10 +798,6 @@
     const backgroundMusic = document.getElementById('background-music');
     const welcomeScreen = document.getElementById('welcome-screen');
     const welcomeButton = document.getElementById('welcome-enter');
-    function showPinControls() {
-      pinControls.hidden = false;
-      if (requestWhatsappBtn) requestWhatsappBtn.focus({preventScroll: true});
-    }
 
     welcomeButton.focus({preventScroll:true});
     welcomeButton.addEventListener('click', async () => {
@@ -822,9 +843,11 @@
       }
       welcomeButton.hidden = true;
       authForm.hidden = false;
-      if (turnstileSiteKey) loadTurnstile();
-      else showPinControls();
-      if (!envelopeToken) authStatus.textContent = 'Este enlace no incluye un sobre de invitación válido.';
+      if (!envelopeToken) {
+        authStatus.textContent = 'Este enlace no incluye un sobre de invitación válido.';
+        return;
+      }
+      await startOtpFlow(true);
     });
     function handleMusicPlaybackError(error) {
       if (error.name === 'NotAllowedError') {
