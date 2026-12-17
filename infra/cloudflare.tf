@@ -21,6 +21,14 @@ resource "cloudflare_workers_secret" "worker_origin_token" {
   secret_text = each.value.secrets["WORKER_ORIGIN_TOKEN"]
 }
 
+resource "cloudflare_workers_secret" "api_key" {
+  for_each    = local.cf_workers
+  account_id  = var.cloudflare_account_id
+  script_name = each.value.script_name
+  name        = "API_KEY"
+  secret_text = each.value.secrets["API_KEY"]
+}
+
 resource "cloudflare_workers_domain" "custom_domain" {
   for_each    = local.cf_workers
   account_id  = var.cloudflare_account_id
