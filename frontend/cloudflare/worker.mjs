@@ -38,8 +38,12 @@ export default {
       const forwarded = new Request(upstream, request);
       forwarded.headers.delete('Host');
       forwarded.headers.delete('X-Worker-Origin-Token');
+      forwarded.headers.delete('x-api-key');
       if (env.WORKER_ORIGIN_TOKEN) {
         forwarded.headers.set('X-Worker-Origin-Token', env.WORKER_ORIGIN_TOKEN);
+      }
+      if (env.API_KEY) {
+        forwarded.headers.set('x-api-key', env.API_KEY);
       }
       if (origin !== null) {
         // Render validates Origin against the host receiving the request.
