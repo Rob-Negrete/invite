@@ -589,12 +589,16 @@ function createInvitationServer(options = {}) {
   }
 
   async function logAuthFailure(token, reason) {
-    await logger({
-      event: 'auth_failed',
-      occurred_at: new Date().toISOString(),
-      token_fingerprint: token ? authService.hashToken(token).slice(0, 16) : null,
-      reason
-    });
+    try {
+      await logger({
+        event: 'auth_failed',
+        occurred_at: new Date().toISOString(),
+        token_fingerprint: token ? authService.hashToken(token).slice(0, 16) : null,
+        reason
+      });
+    } catch (err) {
+      console.error('No se pudo registrar auth_failed:', err.message);
+    }
   }
 
   const server = http.createServer(async (req, res) => {
