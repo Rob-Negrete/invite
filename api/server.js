@@ -38,8 +38,7 @@ const MAX_CHECKIN_PEOPLE = 51;
 
 function isDeployedEnvironment() {
   return ['production', 'preview'].includes(process.env.NODE_ENV) ||
-    Boolean(process.env.RENDER) ||
-    Boolean(process.env.GAS_RSVP_URL);
+    Boolean(process.env.RENDER)
 }
 
 const ENVELOPE_HEADERS = {
@@ -785,7 +784,7 @@ function createInvitationServer(options = {}) {
           sendJson(res, 403, {error: 'Completa la verificación de seguridad e inténtalo de nuevo.'});
           return;
         }
-        const session = invertedOtpService.createSession();
+        const session = invertedOtpService.createSession(body.token);
         const secureCookie = isDeployed ? '; Secure' : '';
         const turnstileTtlSeconds = 7 * 24 * 60 * 60;
         const turnstileCookie = authService.createSessionCookie(
