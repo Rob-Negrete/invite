@@ -1,0 +1,70 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+        "name": "Encrypt guest list",
+        "type": "node",
+        "request": "launch",
+        "cwd": "${workspaceFolder}",
+        "runtimeExecutable": "infisical",
+        "runtimeArgs": [
+            "run",
+            "--env=dev",
+            "--",
+            "node",
+            "api/scripts/encrypt-guests.js",
+            "api/data/guests-input.json"
+        ]
+    },
+    {
+      "name": "API",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "runtimeExecutable": "infisical",
+      "runtimeArgs": [
+        "run",
+        "--env=dev",
+        "--",
+        "env",
+        "NODE_ENV=development",
+        "PUBLIC_BASE_URL=http://localhost:7000",
+        "node",
+        "api/server.js"
+      ],
+      "autoAttachChildProcesses": true,
+      "console": "integratedTerminal",
+      "skipFiles": [
+        "<node_internals>/**"
+      ]
+    },
+    {
+      "name": "frontend",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/frontend/cloudflare",
+      "runtimeExecutable": "infisical",
+      "runtimeArgs": [
+        "run",
+        "--env=dev",
+        "--",
+        "sh",
+        "-c",
+        "node build.mjs && npx wrangler dev --port 7000 --inspector-port 9229 --var API_ORIGIN:http://localhost:8000 --var COMING_SOON:false --var WORKER_ORIGIN_TOKEN:921b2252bca145f551c120d8e1e1d44390d2f4078c8b658574a0fbf0edf7e9b8 --var API_KEY:8135f5d291ffed7742db98b9f93a1d49f2e1aebea877a774af3a6142ed6fdf24 --var JWT_SECRET:8a1c3fb4b61c26cbfff4d847a8c96a7c9c45d255844fc5dd75b3038650099baf"
+      ],
+      "console": "integratedTerminal",
+      "skipFiles": [
+        "<node_internals>/**"
+      ]
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Fullstack (API + frontend)",
+      "configurations": [
+        "API",
+        "frontend"
+      ]
+    }
+  ]
+}
