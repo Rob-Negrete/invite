@@ -31,21 +31,21 @@
     button:focus-visible,a:focus-visible,video:focus-visible{outline:3px solid var(--gold);outline-offset:4px}
     .welcome-screen{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;overflow-y:auto;padding:24px;background:radial-gradient(ellipse at 50% 34%,#641a32 0%,var(--wine-dark) 72%);text-align:center;transition:opacity .7s ease,visibility 0s linear 1.35s}
     .welcome-screen.is-opening{opacity:0;visibility:hidden;pointer-events:none}
-    .welcome-content{width:min(100%,520px);align-self:safe center}
-    .welcome-envelope{position:relative;width:min(78vw,310px);height:190px;margin:0 auto 36px;perspective:900px;filter:drop-shadow(0 22px 30px #12060a80)}
+    .welcome-content{width:min(100%,680px);align-self:safe center}
+    .welcome-envelope{position:relative;width:min(82vw,clamp(300px,36vw,460px));aspect-ratio:310/190;margin:0 auto clamp(28px,4vh,42px);perspective:900px;filter:drop-shadow(0 22px 30px #12060a80)}
     .welcome-envelope{background:linear-gradient(145deg,#8b3047,#5c1028);border:1px solid rgba(229,200,142,.65);border-radius:5px}
-    .envelope-letter{position:absolute;z-index:1;left:11%;right:11%;bottom:9%;height:88%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#f8eee2;color:var(--wine-dark);font:italic 18px "Playfair Display",serif;transition:transform .75s ease,opacity .55s ease}
-    .envelope-monogram{font:italic 42px "Playfair Display",serif;color:#9d5a60}
+    .envelope-letter{position:absolute;z-index:1;left:11%;right:11%;bottom:9%;height:88%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#f8eee2;color:var(--wine-dark);font:italic clamp(17px,1.6vw,22px) "Playfair Display",serif;transition:transform .75s ease,opacity .55s ease}
+    .envelope-monogram{font:italic clamp(40px,4vw,56px) "Playfair Display",serif;color:#9d5a60}
     .envelope-pocket{position:absolute;inset:0;z-index:2;background:linear-gradient(145deg,#9b3b53,#6e1a31);clip-path:polygon(0 0,50% 58%,100% 0,100% 100%,0 100%)}
     .envelope-flap{position:absolute;inset:0 0 auto;height:62%;z-index:3;background:linear-gradient(145deg,#ba6a79,#8c3047);clip-path:polygon(0 0,100% 0,50% 100%);transform-origin:top;transition:transform .7s ease}
-    .envelope-seal{position:absolute;z-index:4;top:47%;left:50%;display:grid;place-items:center;width:42px;height:42px;transform:translate(-50%,-50%);border:1px solid rgba(255,239,205,.8);border-radius:50%;background:#c59a58;color:#fff4d8;font-size:19px;transition:opacity .2s ease; font: italic 400 19px "Playfair Display",serif}
+    .envelope-seal{position:absolute;z-index:4;top:47%;left:50%;display:grid;place-items:center;width:clamp(42px,4vw,56px);height:clamp(42px,4vw,56px);transform:translate(-50%,-50%);border:1px solid rgba(255,239,205,.8);border-radius:50%;background:#c59a58;color:#fff4d8;transition:opacity .2s ease;font:italic 400 clamp(19px,1.8vw,25px) "Playfair Display",serif}
     .welcome-screen.is-opening .envelope-flap{transform:rotateX(180deg)}
     .welcome-screen.is-opening .envelope-letter{transform:translateY(-90px);opacity:0}
     .welcome-screen.is-opening .envelope-seal{opacity:0}
-    .welcome-eyebrow{margin:0 0 10px;color:var(--gold);font-size:11px;font-weight:700;letter-spacing:.3em;text-transform:uppercase}
-    .welcome-guest-name{margin:0 0 10px;color:var(--gold);font:italic 400 clamp(22px,4vw,28px)/1.25 "Playfair Display",serif}
-    .welcome-title{margin:0;color:var(--cream);font:italic 400 clamp(38px,8vw,56px)/1.1 "Playfair Display",serif}
-    .welcome-description{margin:12px 0 25px;color:#e5ccd0;font-size:14px}
+    .welcome-eyebrow{margin:0 0 10px;color:var(--gold);font-size:clamp(11px,1vw,13px);font-weight:700;letter-spacing:.3em;text-transform:uppercase}
+    .welcome-guest-name{margin:0 0 10px;color:var(--gold);font:italic 400 clamp(20px,2.4vw,28px)/1.25 "Playfair Display",serif}
+    .welcome-title{margin:0;color:var(--cream);font:italic 400 clamp(36px,5vw,54px)/1.1 "Playfair Display",serif}
+    .welcome-description{margin:12px 0 25px;color:#e5ccd0;font-size:clamp(14px,1.2vw,16px)}
     .welcome-enter{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:50px;padding:0 25px;border:1px solid var(--gold);background:var(--gold);color:var(--wine-dark);font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;cursor:pointer;transition:background .2s,color .2s}
     .welcome-enter:hover{background:transparent;color:var(--gold)}
     .welcome-enter svg{width:16px;height:16px}
@@ -159,14 +159,14 @@
   </audio>
   <div id="welcome-screen" class="welcome-screen" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
    <div class="welcome-content">
+    <p class="welcome-eyebrow" style="margin-bottom:18px">Una invitación especial</p>
     <div class="welcome-envelope" aria-hidden="true">
      <div class="envelope-letter"><span class="envelope-monogram">L.</span><span>Una noche para recordar</span></div>
      <div class="envelope-pocket"></div>
      <div class="envelope-flap"></div>
      <div class="envelope-seal">L</div>
+     <p id="envelope-guest-name" class="welcome-guest-name" style="position:absolute;left:12px;right:12px;bottom:18px;z-index:4;margin:0;text-align:center" hidden></p>
     </div>
-    <p class="welcome-eyebrow">Una invitación especial</p>
-    <p id="envelope-guest-name" class="welcome-guest-name" hidden></p>
     <h1 id="welcome-title" class="welcome-title">Mis quince años</h1>
     <p class="welcome-description">Acompáñame a celebrar esta noche inolvidable.</p>
     <button id="welcome-enter" class="welcome-enter" type="button">Abrir invitación <i data-lucide="arrow-right"></i></button>
