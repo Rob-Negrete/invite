@@ -35,11 +35,25 @@ function createInvertedOtpService({
   }
 
   return {
-    createSession() {
+    createSession(guestTokenHint) {
       const challenge = challengeStore.createPending();
       const cleanDisplay = String(displayPhone).replace(/\D/g, '');
       const text = encodeURIComponent(`Acceso ${challenge.challengeId}`);
       const whatsappUrl = `https://wa.me/${cleanDisplay}?text=${text}`;
+
+      if (process.env.WHATSAPP_MOCK === 'true' && process.env.NODE_ENV !== 'production') {
+        const guest = (guestTokenHint && guests.find((g) => g.token === guestTokenHint)) || guests[0];
+        if (guest) {
+          const mockOtp = '123456';
+          challengeStore.update(challenge.challengeId, {
+            status: 'OTP_SENT',
+            otpHash: sha256Hex(mockOtp),
+            guestToken: guest.token
+          });
+          console.log(`[WhatsApp Mock] Sesión ${challenge.challengeId} lista para ${guest.guest}. Usa el código: ${mockOtp}`);
+        }
+      }
+
       return {
         challengeId: challenge.challengeId,
         expiresInSeconds: challenge.expiresInSeconds,

@@ -26,7 +26,9 @@ export default {
       let upstream;
       try {
         upstream = new URL(env.API_ORIGIN);
-        if (upstream.protocol !== 'https:' || upstream.origin === url.origin) {
+        const isLocalUpstream = ['localhost', '127.0.0.1'].includes(upstream.hostname);
+        const validProtocol = upstream.protocol === 'https:' || (isLocalUpstream && upstream.protocol === 'http:');
+        if (!validProtocol || upstream.origin === url.origin) {
           throw new Error('Invalid API origin');
         }
       } catch {
