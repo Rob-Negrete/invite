@@ -436,6 +436,33 @@
         });
     }
     rsvpTicketQr.addEventListener('load', prepareTicketDownload);
+    ticketCalendar.addEventListener('click', async (event) => {
+      event.preventDefault();
+      if (ticketCalendar.dataset.loading === 'true') return;
+      ticketCalendar.dataset.loading = 'true';
+      try {
+        const response = await fetch(ticketCalendar.getAttribute('href') || '/api/event/calendar', {
+          headers: getAuthHeaders()
+        });
+        if (!response.ok) {
+          throw new Error('No se pudo descargar el archivo de calendario.');
+        }
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const downloadLink = document.createElement('a');
+        downloadLink.href = objectUrl;
+        downloadLink.download = ticketCalendar.getAttribute('download') || 'lorelai-xv.ics';
+        document.body.appendChild(downloadLink);
+        downloadLink.click();
+        downloadLink.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      } catch (error) {
+        console.error(error);
+        rsvpStatus.textContent = 'No se pudo descargar el evento. Vuelve a intentarlo.';
+      } finally {
+        delete ticketCalendar.dataset.loading;
+      }
+    });
     const rsvpStatus = document.getElementById('rsvp-status');
     const rsvpIntro = document.querySelector('.rsvp-intro');
     const authForm = document.getElementById('pin-form');
