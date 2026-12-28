@@ -61,6 +61,7 @@ export default {
 
     if (url.pathname === '/') url.pathname = '/index-canva.html';
     if (url.pathname === '/host/check-in') url.pathname = '/host/check-in.html';
+    if (url.pathname === '/admin') url.pathname = '/admin.html';
     return env.ASSETS.fetch(new Request(url, request));
   }
 };

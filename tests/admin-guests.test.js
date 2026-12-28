@@ -1,0 +1,234 @@
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const {afterEach, beforeEach, test} = require('node:test');
+const {createGuestRecord} = require('../api/guests/create-guest-record');
+const {decryptEnvelopePayload, decryptPhone} = require('../api/crypto/phoneCrypto');
+const {createInvitationServer} = require('../api/server');
+
+const ROOT = path.resolve(__dirname, '..');
+const FRONTEND_ROOT = path.join(ROOT, 'frontend');
+const TEST_ENCRYPTION_KEY = crypto.randomBytes(32).toString('hex');
+const ADMIN_CODE = 'test-admin-access-code';
+const HOST_CODE = 'test-host-access-code';
+const GAS_SECRET = 'g'.repeat(40);
+
+let previousKey;
+let tempDirs = [];
+let servers = [];
+
+function listen(server) {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+}
+
+function close(server) {
+  return new Promise((resolve) => server.close(resolve));
+}
+
+async function createTempFiles() {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'xv-admin-test-'));
+  tempDirs.push(dir);
+  const dataFile = path.join(dir, 'guests.json');
+  const rsvpFile = path.join(dir, 'rsvps.json');
+  const authLog = path.join(dir, 'auth-failures.jsonl');
+  const checkinEventsFile = path.join(dir, 'checkin-events.json');
+  await fs.writeFile(dataFile, '[]');
+  await fs.writeFile(rsvpFile, '{}');
+  await fs.writeFile(checkinEventsFile, '[]');
+  return {dir, dataFile, rsvpFile, authLog, checkinEventsFile};
+}
+
+async function postJson(url, body, cookie) {
+  return fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(cookie ? {Cookie: cookie} : {})
+    },
+    body: JSON.stringify(body)
+  });
+}
+
+beforeEach(() => {
+  previousKey = process.env.PHONE_ENCRYPTION_KEY;
+  process.env.PHONE_ENCRYPTION_KEY = TEST_ENCRYPTION_KEY;
+});
+
+afterEach(async () => {
+  if (previousKey === undefined) {
+    delete process.env.PHONE_ENCRYPTION_KEY;
+  } else {
+    process.env.PHONE_ENCRYPTION_KEY = previousKey;
+  }
+  while (servers.length) {
+    await close(servers.pop());
+  }
+  while (tempDirs.length) {
+    await fs.rm(tempDirs.pop(), {recursive: true, force: true});
+  }
+});
+
+test('createGuestRecord normalizes phone, encrypts payload, and builds invitation URL', () => {
+  const {record, normalizedPhone} = createGuestRecord({
+    guest: 'Familia Demo',
+    phone: '55 1234 5678',
+    max_companions: 3,
+    relationship: 'relatives',
+    table: 'B2'
+  }, {
+    invitationBaseUrl: 'https://invite.example.com/'
+  });
+
+  assert.equal(normalizedPhone, '+5215512345678');
+  assert.equal(record.guest, 'Familia Demo');
+  assert.equal(record.max_companions, 3);
+  assert.equal(record.relationship, 'RELATIVES');
+  assert.equal(record.table, 'B2');
+  assert.equal(record.last4_phone, '5678');
+  assert.equal(record.type, 'SHARED');
+  assert.equal(record.active_devices, 0);
+  assert.equal(record.token_version, 1);
+  assert.equal(decryptPhone(record.encrypted_phone), '+5215512345678');
+
+  assert.match(record.invitation_url, /^https:\/\/invite\.example\.com\/#.+/);
+  const envelopeToken = new URL(record.invitation_url).hash.slice(1);
+  assert.deepEqual(decryptEnvelopePayload(envelopeToken), {
+    t: record.token,
+    n: 'Familia Demo'
+  });
+});
+
+test('admin routes enforce separate auth and persist new guests locally', async () => {
+  const files = await createTempFiles();
+  const server = createInvitationServer({
+    ...files,
+    adminAccessCode: ADMIN_CODE,
+    hostAccessCode: HOST_CODE,
+    invitationBaseUrl: 'https://invite.example.com',
+    eventEnvironment: {},
+    staticRoot: FRONTEND_ROOT
+  });
+  await listen(server);
+  servers.push(server);
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  // Static admin page is served
+  const pageRes = await fetch(`${baseUrl}/admin`);
+  assert.equal(pageRes.status, 200);
+  const pageHtml = await pageRes.text();
+  assert.match(pageHtml, /Administración de invitados/);
+
+  // Unauthenticated creation is rejected
+  const unauthRes = await postJson(`${baseUrl}/api/admin/guests`, {
+    guest: 'Invitado Sin Sesion',
+    phone: '5511112222',
+    max_companions: 0,
+    relationship: 'FRIEND',
+    table: 'C1'
+  });
+  assert.equal(unauthRes.status, 401);
+
+  // Host code cannot log in as admin
+  const wrongCodeRes = await postJson(`${baseUrl}/api/admin/login`, {code: HOST_CODE});
+  assert.equal(wrongCodeRes.status, 401);
+
+  // Valid admin login sets HttpOnly cookie
+  const loginRes = await postJson(`${baseUrl}/api/admin/login`, {code: ADMIN_CODE});
+  assert.equal(loginRes.status, 200);
+  const setCookie = loginRes.headers.get('set-cookie') || '';
+  assert.match(setCookie, /xv_admin_session=/);
+  assert.match(setCookie, /HttpOnly/);
+  const adminCookie = setCookie.split(';')[0];
+
+  const sessionRes = await fetch(`${baseUrl}/api/admin/session`, {headers: {Cookie: adminCookie}});
+  assert.deepEqual(await sessionRes.json(), {authenticated: true});
+
+  // Create guest
+  const createRes = await postJson(`${baseUrl}/api/admin/guests`, {
+    guest: 'Invitado Local',
+    phone: '55 9876 5432',
+    max_companions: 2,
+    relationship: 'FAMILY_FRIEND',
+    table: 'A4'
+  }, adminCookie);
+  assert.equal(createRes.status, 201);
+  const created = await createRes.json();
+  assert.equal(created.ok, true);
+  assert.equal(created.guest.guest, 'Invitado Local');
+  assert.equal(created.guest.last4_phone, '5432');
+  assert.equal(created.guest.type, 'SHARED');
+  assert.equal('encrypted_phone' in created.guest, false);
+  assert.match(created.guest.invitation_url, /^https:\/\/invite\.example\.com\/#.+/);
+
+  // Persisted to guests.json with encrypted_phone
+  const savedRoster = JSON.parse(await fs.readFile(files.dataFile, 'utf8'));
+  assert.equal(savedRoster.length, 1);
+  assert.equal(decryptPhone(savedRoster[0].encrypted_phone), '+5215598765432');
+
+  // Newly created guest can authenticate immediately in memory
+  const guestAuthRes = await postJson(`${baseUrl}/api/auth`, {
+    token: created.guest.token,
+    pin: '5432'
+  });
+  assert.equal(guestAuthRes.status, 200);
+});
+
+test('POST /api/admin/guests forwards add_guest to Apps Script endpoint', async () => {
+  const receivedActions = [];
+  const fakeGas = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    receivedActions.push(body);
+    assert.equal(body.secret, GAS_SECRET);
+
+    res.writeHead(200, {'Content-Type': 'application/json'});
+    if (body.action === 'add_guest') {
+      res.end(JSON.stringify({ok: true, saved: true}));
+      return;
+    }
+    res.end(JSON.stringify({ok: false, error: 'unknown_action'}));
+  });
+  await listen(fakeGas);
+  servers.push(fakeGas);
+  const gasUrl = `http://127.0.0.1:${fakeGas.address().port}/exec`;
+
+  const files = await createTempFiles();
+  const server = createInvitationServer({
+    ...files,
+    gasRsvpUrl: gasUrl,
+    gasRsvpSecret: GAS_SECRET,
+    adminAccessCode: ADMIN_CODE,
+    invitationBaseUrl: 'https://invite.example.com',
+    eventEnvironment: {},
+    staticRoot: FRONTEND_ROOT
+  });
+  await listen(server);
+  servers.push(server);
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const loginRes = await postJson(`${baseUrl}/api/admin/login`, {code: ADMIN_CODE});
+  const adminCookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
+
+  const createRes = await postJson(`${baseUrl}/api/admin/guests`, {
+    guest: 'Invitado GAS',
+    phone: '+5215544332211',
+    max_companions: 0,
+    relationship: 'CORE_FAMILY',
+    table: 'M1'
+  }, adminCookie);
+  assert.equal(createRes.status, 201);
+  assert.equal(receivedActions.length, 1);
+  assert.equal(receivedActions[0].action, 'add_guest');
+  assert.equal(receivedActions[0].guest.guest, 'Invitado GAS');
+  assert.equal(receivedActions[0].guest.last4_phone, '2211');
+  assert.equal(receivedActions[0].guest.type, 'INDIVIDUAL');
+  assert.match(receivedActions[0].guest.invitation_url, /^https:\/\/invite\.example\.com\/#.+/);
+  assert.equal(decryptPhone(receivedActions[0].guest.encrypted_phone), '+5215544332211');
+});

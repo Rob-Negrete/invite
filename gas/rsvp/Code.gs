@@ -1,4 +1,6 @@
-var GUEST_HEADERS = ['token', 'guest', 'max_companions', 'relationship', 'table', 'last4_phone', 'type', 'encrypted_phone', 'active_devices', 'token_version'];
+var GUEST_HEADERS = ['token', 'guest', 'max_companions', 'relationship', 'table', 'last4_phone', 'type', 'encrypted_phone', 'active_devices', 'token_version', 'invitation_url'];
+var ALLOWED_RELATIONSHIPS = ['FRIEND', 'FAMILY_FRIEND', 'RELATIVES', 'CORE_FAMILY'];
+var ALLOWED_INVITE_TYPES = ['SHARED', 'INDIVIDUAL'];
 var MAX_ACTIVE_DEVICES = 3;
 var RSVP_SHEET_NAME = 'RSVP';
 var RSVP_HEADERS = ['token_hash', 'guest', 'attendance', 'companions', 'submitted_at'];
@@ -37,6 +39,9 @@ function doPost(e) {
   try {
     if (request.action === 'get_guests') {
       return jsonResponse_({ok: true, guests: getGuests_()});
+    }
+    if (request.action === 'add_guest') {
+      return jsonResponse_(addGuest_(request.guest));
     }
     if (request.action === 'has_rsvp') {
       return jsonResponse_({ok: true, confirmed: hasRsvp_(request.token_hash)});
@@ -89,9 +94,79 @@ function getGuests_() {
       type: row[6],
       encrypted_phone: row[7] ? String(row[7]) : '',
       active_devices: row[8] === '' || row[8] === undefined ? 0 : Number(row[8]),
-      token_version: row[9] === '' || row[9] === undefined ? 1 : Number(row[9])
+      token_version: row[9] === '' || row[9] === undefined ? 1 : Number(row[9]),
+      invitation_url: row[10] ? String(row[10]) : ''
     };
   });
+}
+
+function addGuest_(guest) {
+  validateNewGuest_(guest);
+  return withRsvpLock_(function() {
+    var spreadsheetId = PropertiesService.getScriptProperties().getProperty('GUEST_SPREADSHEET_ID');
+    if (!spreadsheetId) throw new Error('Missing GUEST_SPREADSHEET_ID script property.');
+    var sheet = SpreadsheetApp.openById(spreadsheetId).getSheetByName('Guests');
+    if (!sheet) throw new Error('Guests sheet is missing.');
+
+    if (sheet.getLastRow() === 0) {
+      sheet.appendRow(GUEST_HEADERS);
+    } else {
+      var headers = sheet.getRange(1, 1, 1, GUEST_HEADERS.length).getValues()[0];
+      if (GUEST_HEADERS.some(function(header, index) { return headers[index] !== header; })) {
+        throw new Error('Invalid Guests sheet headers.');
+      }
+    }
+
+    var lastRow = sheet.getLastRow();
+    if (lastRow >= 2) {
+      var duplicate = sheet.getRange(2, 1, lastRow - 1, 1)
+        .createTextFinder(guest.token)
+        .matchEntireCell(true)
+        .findNext();
+      if (duplicate) {
+        return {ok: true, saved: false, duplicate: true};
+      }
+    }
+
+    var nextRow = lastRow + 1;
+    // Keep token, table, and last4_phone as plain text to preserve leading zeros.
+    sheet.getRange(nextRow, 1).setNumberFormat('@');
+    sheet.getRange(nextRow, 5).setNumberFormat('@');
+    sheet.getRange(nextRow, 6).setNumberFormat('@');
+    sheet.getRange(nextRow, 1, 1, GUEST_HEADERS.length).setValues([[
+      guest.token,
+      sheetSafeText_(guest.guest),
+      guest.max_companions,
+      guest.relationship,
+      sheetSafeText_(guest.table),
+      guest.last4_phone,
+      guest.type,
+      guest.encrypted_phone,
+      guest.active_devices,
+      guest.token_version,
+      guest.invitation_url
+    ]]);
+    return {ok: true, saved: true};
+  });
+}
+
+function validateNewGuest_(guest) {
+  if (!isObject_(guest) ||
+      typeof guest.token !== 'string' || !guest.token.trim() || guest.token.length > 128 ||
+      typeof guest.guest !== 'string' || !guest.guest.trim() || guest.guest.length > 200 ||
+      typeof guest.max_companions !== 'number' ||
+      Math.floor(guest.max_companions) !== guest.max_companions ||
+      guest.max_companions < 0 || guest.max_companions > MAX_COMPANIONS ||
+      ALLOWED_RELATIONSHIPS.indexOf(guest.relationship) === -1 ||
+      typeof guest.table !== 'string' || guest.table.length > 64 ||
+      typeof guest.last4_phone !== 'string' || !/^\d{4}$/.test(guest.last4_phone) ||
+      ALLOWED_INVITE_TYPES.indexOf(guest.type) === -1 ||
+      typeof guest.encrypted_phone !== 'string' || !guest.encrypted_phone.trim() || guest.encrypted_phone.length > 512 ||
+      typeof guest.active_devices !== 'number' || Math.floor(guest.active_devices) !== guest.active_devices || guest.active_devices < 0 ||
+      typeof guest.token_version !== 'number' || Math.floor(guest.token_version) !== guest.token_version || guest.token_version < 1 ||
+      typeof guest.invitation_url !== 'string' || !/^https?:\/\/.+/.test(guest.invitation_url) || guest.invitation_url.length > 1024) {
+    throw new Error('Invalid guest data.');
+  }
 }
 
 function incrementActiveDevices_(token, expectedVersion) {
