@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Administración de invitados | XV Lorelai</title>
+  <style>
+    :root{color-scheme:dark;--wine:#310815;--panel:#4a1020;--gold:#e5c27b;--cream:#fff8ed;--muted:#e4cfd1;--danger:#ffb6ad;--success:#b7e4c7}
+    *{box-sizing:border-box}
+    body{min-height:100vh;margin:0;padding:24px;background:linear-gradient(145deg,#22050e,var(--wine));color:var(--cream);font:16px/1.5 system-ui,sans-serif}
+    main{width:min(100%,640px);margin:5vh auto;padding:clamp(22px,6vw,42px);border:1px solid #e5c27b66;background:var(--panel);box-shadow:14px 14px 0 #20050d}
+    h1,h2{color:var(--gold);font-family:Georgia,serif;font-weight:400}
+    h1{margin-top:0;font-size:clamp(27px,6vw,38px)}
+    h2{margin:0 0 8px;font-size:24px}
+    p{color:var(--muted)}
+    label{display:block;margin:18px 0 6px;color:var(--gold);font-weight:650}
+    .hint{display:block;margin-top:4px;font-size:13px;color:var(--muted)}
+    input,select,button{width:100%;min-height:48px;padding:12px 14px;border:1px solid #e5c27b88;border-radius:3px;font:inherit}
+    input,select{background:#260711;color:var(--cream)}
+    button{margin-top:16px;background:var(--gold);color:var(--wine);font-weight:750;cursor:pointer}
+    button:disabled{opacity:.55;cursor:not-allowed}
+    .secondary{background:transparent;color:var(--gold)}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    .status{min-height:1.5em;margin-top:14px;color:var(--danger)}
+    .status.ok{color:var(--success)}
+    .result{margin-top:24px;padding:18px;background:#300a17;border:1px solid #e5c27b55}
+    .result-url{word-break:break-all;margin:10px 0 0;padding:10px;background:#260711;border:1px solid #e5c27b44;color:var(--cream);font-family:ui-monospace,monospace;font-size:13px}
+    .meta{margin:8px 0 0;font-size:14px;color:var(--muted)}
+    [hidden]{display:none!important}
+    @media(max-width:520px){body{padding:12px}main{margin:2vh auto}.row{grid-template-columns:1fr;gap:0}}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Administración de invitados</h1>
+    <p>Registra nuevos invitados. El servidor cifra el teléfono, genera el enlace privado y agrega la fila directamente a la hoja de cálculo.</p>
+
+    <section id="login-panel">
+      <form id="login-form">
+        <label for="access-code">Código de administrador</label>
+        <input id="access-code" type="password" autocomplete="current-password" required>
+        <button type="submit">Ingresar al panel</button>
+      </form>
+    </section>
+
+    <p id="admin-status" class="status" role="status" aria-live="polite"></p>
+
+    <section id="admin-panel" hidden>
+      <form id="guest-form">
+        <label for="guest-name">Nombre del invitado o familia</label>
+        <input id="guest-name" type="text" maxlength="200" placeholder="Ej. Familia Pérez" required>
+
+        <label for="guest-phone">Teléfono (WhatsApp México)</label>
+        <input id="guest-phone" type="tel" placeholder="55 1234 5678" required>
+        <span class="hint">Acepta 10 dígitos, 52 + 10 dígitos o +521 + 10 dígitos.</span>
+
+        <div class="row">
+          <div>
+            <label for="max-companions">Acompañantes adicionales</label>
+            <input id="max-companions" type="number" min="0" max="50" step="1" value="0" required>
+            <span class="hint">0 = pase individual.</span>
+          </div>
+          <div>
+            <label for="guest-table">Mesa</label>
+            <input id="guest-table" type="text" maxlength="64" placeholder="Ej. A1">
+          </div>
+        </div>
+
+        <label for="guest-relationship">Relación con la festejada</label>
+        <select id="guest-relationship" required>
+          <option value="FAMILY_FRIEND">Amigos de la familia</option>
+          <option value="FRIEND">Amistad</option>
+          <option value="RELATIVES">Parientes</option>
+          <option value="CORE_FAMILY">Núcleo Familiar</option>
+        </select>
+
+        <button id="submit-button" type="submit">Guardar invitado</button>
+      </form>
+
+      <section id="result-panel" class="result" hidden>
+        <h2>Invitado registrado</h2>
+        <p id="result-summary" class="meta"></p>
+        <p class="hint">El enlace ya quedó guardado en Google Sheets. También puedes copiarlo aquí para enviarlo por WhatsApp:</p>
+        <div id="result-url" class="result-url"></div>
+        <button id="copy-button" class="secondary" type="button">Copiar enlace de invitación</button>
+      </section>
+
+      <button id="logout-button" class="secondary" type="button">Cerrar sesión</button>
+    </section>
+  </main>
+
+  <script>
+    const loginPanel = document.getElementById('login-panel');
+    const loginForm = document.getElementById('login-form');
+    const accessCode = document.getElementById('access-code');
+    const adminPanel = document.getElementById('admin-panel');
+    const guestForm = document.getElementById('guest-form');
+    const submitButton = document.getElementById('submit-button');
+    const statusEl = document.getElementById('admin-status');
+    const resultPanel = document.getElementById('result-panel');
+    const resultSummary = document.getElementById('result-summary');
+    const resultUrl = document.getElementById('result-url');
+    const copyButton = document.getElementById('copy-button');
+    const logoutButton = document.getElementById('logout-button');
+
+    function setStatus(message, isOk = false) {
+      statusEl.textContent = message;
+      statusEl.className = isOk ? 'status ok' : 'status';
+    }
+
+    async function requestJson(path, options = {}) {
+      const response = await fetch(path, options);
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'No se pudo completar la operación.');
+      }
+      return data;
+    }
+
+    function showAuthenticated(isAuthenticated) {
+      loginPanel.hidden = isAuthenticated;
+      adminPanel.hidden = !isAuthenticated;
+      if (!isAuthenticated) {
+        resultPanel.hidden = true;
+      }
+    }
+
+    async function checkSession() {
+      try {
+        const data = await requestJson('/api/admin/session');
+        showAuthenticated(Boolean(data.authenticated));
+      } catch (error) {
+        setStatus(error.message);
+      }
+    }
+
+    loginForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      setStatus('');
+      try {
+        await requestJson('/api/admin/login', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({code: accessCode.value})
+        });
+        accessCode.value = '';
+        showAuthenticated(true);
+      } catch (error) {
+        setStatus(error.message);
+      }
+    });
+
+    guestForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      setStatus('');
+      submitButton.disabled = true;
+      try {
+        const payload = {
+          guest: document.getElementById('guest-name').value.trim(),
+          phone: document.getElementById('guest-phone').value.trim(),
+          max_companions: Number(document.getElementById('max-companions').value),
+          table: document.getElementById('guest-table').value.trim(),
+          relationship: document.getElementById('guest-relationship').value
+        };
+        const data = await requestJson('/api/admin/guests', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+        const g = data.guest;
+        const typeLabel = g.type === 'SHARED' ? `Compartida (+${g.max_companions})` : 'Individual';
+        resultSummary.textContent = `${g.guest} · ${typeLabel} · Mesa: ${g.table || 'Sin asignar'} · Tel: ****${g.last4_phone}`;
+        resultUrl.textContent = g.invitation_url;
+        resultPanel.hidden = false;
+        copyButton.textContent = 'Copiar enlace de invitación';
+        guestForm.reset();
+        document.getElementById('max-companions').value = '0';
+        setStatus('Invitado guardado correctamente.', true);
+      } catch (error) {
+        setStatus(error.message);
+      } finally {
+        submitButton.disabled = false;
+      }
+    });
+
+    copyButton.addEventListener('click', async () => {
+      const url = resultUrl.textContent;
+      if (!url) return;
+      try {
+        await navigator.clipboard.writeText(url);
+        copyButton.textContent = 'Enlace copiado';
+      } catch {
+        setStatus('No se pudo copiar automáticamente. Selecciona el enlace y cópialo manualmente.');
+      }
+    });
+
+    logoutButton.addEventListener('click', async () => {
+      try {
+        await requestJson('/api/admin/logout', {method: 'POST'});
+        showAuthenticated(false);
+        setStatus('');
+      } catch (error) {
+        setStatus(error.message);
+      }
+    });
+
+    checkSession();
+  </script>
+</body>
+</html>

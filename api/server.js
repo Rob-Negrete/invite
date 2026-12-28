@@ -14,6 +14,7 @@ const {
 } = require('./auth/service');
 const {createOtpService} = require('./auth/otp-service');
 const {decryptEnvelopePayload} = require('./crypto/phoneCrypto');
+const {createGuestRecord} = require('./guests/create-guest-record');
 const {createInvertedOtpService} = require('./auth/inverted-otp-service');
 const {
   extractIncomingMessages,
@@ -34,6 +35,8 @@ const HOST_SESSION_COOKIE = 'xv_host_session';
 const HOST_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const HOST_LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_HOST_LOGIN_ATTEMPTS = 5;
+const ADMIN_SESSION_COOKIE = 'xv_admin_session';
+const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const MAX_CHECKIN_PEOPLE = 51;
 
 function isDeployedEnvironment() {
@@ -65,6 +68,8 @@ const STATIC_ALIASES = new Map([
   ['/index-canva.html', 'app/index-canva.html'],
   ['/host/check-in', 'app/host-check-in.html'],
   ['/host/check-in.html', 'app/host-check-in.html'],
+  ['/admin', 'app/admin.html'],
+  ['/admin.html', 'app/admin.html'],
   ['/index.html', 'archive/index.html'],
   ['/index2.html', 'archive/index2.html'],
   ['/index3.html', 'archive/index3.html'],
@@ -104,14 +109,14 @@ function constantTimeStringEquals(value, expected) {
     crypto.timingSafeEqual(valueBytes, expectedBytes);
 }
 
-function createHostSession(secret, expiresAt) {
-  const payload = Buffer.from(JSON.stringify({role: 'host', expiresAt})).toString('base64url');
+function createRoleSession(secret, role, expiresAt) {
+  const payload = Buffer.from(JSON.stringify({role, expiresAt})).toString('base64url');
   const signature = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
   return `${payload}.${signature}`;
 }
 
-function hasValidHostSession(cookieHeader, secret) {
-  const sessionCookie = getCookieValue(cookieHeader, HOST_SESSION_COOKIE);
+function hasValidRoleSession(cookieHeader, secret, cookieName, role) {
+  const sessionCookie = getCookieValue(cookieHeader, cookieName);
   if (typeof sessionCookie !== 'string' || sessionCookie.length > 512) return false;
   const [payload, signature, extra] = sessionCookie.split('.');
   if (!payload || !signature || extra) return false;
@@ -121,12 +126,28 @@ function hasValidHostSession(cookieHeader, secret) {
 
   try {
     const session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return session?.role === 'host' &&
+    return session?.role === role &&
       Number.isSafeInteger(session.expiresAt) &&
       session.expiresAt > Date.now();
   } catch {
     return false;
   }
+}
+
+function createHostSession(secret, expiresAt) {
+  return createRoleSession(secret, 'host', expiresAt);
+}
+
+function hasValidHostSession(cookieHeader, secret) {
+  return hasValidRoleSession(cookieHeader, secret, HOST_SESSION_COOKIE, 'host');
+}
+
+function createAdminSession(secret, expiresAt) {
+  return createRoleSession(secret, 'admin', expiresAt);
+}
+
+function hasValidAdminSession(cookieHeader, secret) {
+  return hasValidRoleSession(cookieHeader, secret, ADMIN_SESSION_COOKIE, 'admin');
 }
 
 function isSameOrigin(req) {
@@ -348,10 +369,18 @@ function createInvitationServer(options = {}) {
   const staticRoot = options.staticRoot || FRONTEND_ROOT;
   const apiOnly = options.apiOnly ?? process.env.API_ONLY === 'true';
   const hostAccessCode = options.hostAccessCode ?? process.env.HOST_ACCESS_CODE ?? '';
+  const adminAccessCode = options.adminAccessCode ?? process.env.ADMIN_ACCESS_CODE ?? '';
   const configuredPublicBaseUrl = options.publicBaseUrl ?? process.env.PUBLIC_BASE_URL ?? '';
+  const invitationBaseUrl = options.invitationBaseUrl ??
+    process.env.INVITATION_BASE_URL ??
+    configuredPublicBaseUrl;
   if (typeof hostAccessCode !== 'string' ||
       (hostAccessCode && (hostAccessCode.length < 12 || hostAccessCode.length > 256))) {
     throw new Error('HOST_ACCESS_CODE must contain 12-256 characters.');
+  }
+  if (typeof adminAccessCode !== 'string' ||
+      (adminAccessCode && (adminAccessCode.length < 12 || adminAccessCode.length > 256))) {
+    throw new Error('ADMIN_ACCESS_CODE must contain 12-256 characters.');
   }
   if (configuredPublicBaseUrl) {
     let publicBaseUrl;
@@ -398,8 +427,8 @@ function createInvitationServer(options = {}) {
       await fsp.appendFile(authLog, `${JSON.stringify(event)}\n`, {encoding: 'utf8', mode: 0o600});
     });
 
-  const guests = options.guests ?? JSON.parse(fs.readFileSync(dataFile, 'utf8'));
-  const authService = createAuthService(guests, sessionSecret);
+  let currentGuests = [...(options.guests ?? JSON.parse(fs.readFileSync(dataFile, 'utf8')))];
+  const authService = createAuthService(currentGuests, sessionSecret);
   const jwtSecret = process.env.JWT_SECRET || sessionSecret;
 
   async function incrementActiveDevices(token, tokenVersion) {
@@ -439,11 +468,13 @@ function createInvitationServer(options = {}) {
     incrementActiveDevices
   });
   const invertedOtpService = createInvertedOtpService({
-    guests,
+    guests: currentGuests,
     jwtSecret
   });
   let rsvpWrites = Promise.resolve();
+  let guestWrites = Promise.resolve();
   const hostLoginAttempts = new Map();
+  const adminLoginAttempts = new Map();
 
   async function getRsvps() {
     const value = await readJsonFile(rsvpFile, {});
@@ -573,18 +604,52 @@ function createInvitationServer(options = {}) {
     });
   }
 
-  function registerHostLoginFailure(clientAddress) {
+  function registerLoginFailure(attemptsMap, clientAddress) {
     const now = Date.now();
-    for (const [address, attempt] of hostLoginAttempts) {
-      if (attempt.resetAt <= now) hostLoginAttempts.delete(address);
+    for (const [address, attempt] of attemptsMap) {
+      if (attempt.resetAt <= now) attemptsMap.delete(address);
     }
-    let attempt = hostLoginAttempts.get(clientAddress);
+    let attempt = attemptsMap.get(clientAddress);
     if (!attempt || attempt.resetAt <= now) {
       attempt = {count: 0, resetAt: now + HOST_LOGIN_WINDOW_MS};
-      hostLoginAttempts.set(clientAddress, attempt);
+      attemptsMap.set(clientAddress, attempt);
     }
     attempt.count += 1;
     return attempt.count >= MAX_HOST_LOGIN_ATTEMPTS;
+  }
+
+  function registerHostLoginFailure(clientAddress) {
+    return registerLoginFailure(hostLoginAttempts, clientAddress);
+  }
+
+  function registerAdminLoginFailure(clientAddress) {
+    return registerLoginFailure(adminLoginAttempts, clientAddress);
+  }
+
+  function addGuest(record) {
+    const operation = guestWrites.then(async () => {
+      if (appsScriptRsvpStore) {
+        const saved = await appsScriptRsvpStore.addGuest(record);
+        if (!saved) return false;
+      } else {
+        const diskGuests = await readJsonFile(dataFile, []);
+        if (!Array.isArray(diskGuests)) {
+          throw new Error('api/data/guests.json debe contener un arreglo.');
+        }
+        if (diskGuests.some((item) => item?.token === record.token)) {
+          return false;
+        }
+        diskGuests.push(record);
+        await writeJsonFileAtomically(dataFile, diskGuests);
+      }
+
+      const nextGuests = [...currentGuests, record];
+      authService.replaceGuests(nextGuests);
+      currentGuests = nextGuests;
+      return true;
+    });
+    guestWrites = operation.catch(() => {});
+    return operation;
   }
 
   async function logAuthFailure(token, reason) {
@@ -1023,6 +1088,107 @@ function createInvitationServer(options = {}) {
         return;
       }
 
+      if (url.pathname === '/api/admin/session' && req.method === 'GET') {
+        sendJson(res, 200, {
+          authenticated: hasValidAdminSession(req.headers.cookie, sessionSecret)
+        });
+        return;
+      }
+
+      if (url.pathname === '/api/admin/login' && req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        if (!adminAccessCode) {
+          sendJson(res, 503, {error: 'El acceso de administración no está configurado.'});
+          return;
+        }
+        const body = await readRequestJson(req);
+        const clientAddress = req.socket.remoteAddress || 'unknown';
+        const priorAttempt = adminLoginAttempts.get(clientAddress);
+        if (priorAttempt?.count >= MAX_HOST_LOGIN_ATTEMPTS &&
+            priorAttempt.resetAt > Date.now()) {
+          sendJson(res, 429, {error: 'Demasiados intentos. Intenta de nuevo más tarde.'});
+          return;
+        }
+        const code = typeof body.code === 'string' ? body.code : '';
+        if (!constantTimeStringEquals(code, adminAccessCode)) {
+          const rateLimited = registerAdminLoginFailure(clientAddress);
+          sendJson(res, rateLimited ? 429 : 401, {
+            error: rateLimited
+              ? 'Demasiados intentos. Intenta de nuevo más tarde.'
+              : 'Código de acceso incorrecto.'
+          });
+          return;
+        }
+        adminLoginAttempts.delete(clientAddress);
+        const expiresAt = Date.now() + ADMIN_SESSION_TTL_MS;
+        const signedSession = createAdminSession(sessionSecret, expiresAt);
+        const secureCookie = isDeployed ? '; Secure' : '';
+        sendJson(res, 200, {ok: true}, {
+          'Set-Cookie': `${ADMIN_SESSION_COOKIE}=${signedSession}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${ADMIN_SESSION_TTL_MS / 1000}${secureCookie}`
+        });
+        return;
+      }
+
+      if (url.pathname === '/api/admin/logout' && req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        const secureCookie = isDeployed ? '; Secure' : '';
+        sendJson(res, 200, {ok: true}, {
+          'Set-Cookie': `${ADMIN_SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookie}`
+        });
+        return;
+      }
+
+      if (url.pathname === '/api/admin/guests' && req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        if (!hasValidAdminSession(req.headers.cookie, sessionSecret)) {
+          sendJson(res, 401, {error: 'Inicia sesión para administrar invitados.'});
+          return;
+        }
+        const baseUrl = invitationBaseUrl ||
+          `${isDeployed ? 'https' : 'http'}://${req.headers.host || 'localhost'}`;
+        if (!process.env.PHONE_ENCRYPTION_KEY || process.env.PHONE_ENCRYPTION_KEY.length !== 64) {
+          sendJson(res, 503, {error: 'El cifrado de teléfonos no está configurado en el servidor.'});
+          return;
+        }
+        const body = await readRequestJson(req);
+        let created;
+        try {
+          created = createGuestRecord(body, {invitationBaseUrl: baseUrl});
+        } catch (error) {
+          sendJson(res, 400, {error: error.message});
+          return;
+        }
+        const {record} = created;
+        const saved = await addGuest(record);
+        if (!saved) {
+          sendJson(res, 409, {error: 'Ya existe un invitado registrado con ese token.'});
+          return;
+        }
+        sendJson(res, 201, {
+          ok: true,
+          guest: {
+            token: record.token,
+            guest: record.guest,
+            max_companions: record.max_companions,
+            relationship: record.relationship,
+            table: record.table,
+            last4_phone: record.last4_phone,
+            type: record.type,
+            invitation_url: record.invitation_url
+          }
+        });
+        return;
+      }
+
       if (url.pathname === '/api/host/session' && req.method === 'GET') {
         sendJson(res, 200, {
           authenticated: hasValidHostSession(req.headers.cookie, sessionSecret)
@@ -1167,7 +1333,9 @@ function createInvitationServer(options = {}) {
     const scheduleRefresh = () => {
       timer = setTimeout(async () => {
         try {
-          authService.replaceGuests(await options.loadGuests());
+          const refreshed = await options.loadGuests();
+          authService.replaceGuests(refreshed);
+          currentGuests = [...refreshed];
         } catch {
           console.error('No se pudo actualizar el padrón desde Google Sheets. Se conserva la última versión válida.');
         } finally {

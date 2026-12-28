@@ -61,6 +61,13 @@ function createAppsScriptRsvpStore({url, secret}) {
       return result.guests;
     },
 
+    async addGuest(guest) {
+      const result = await request('add_guest', {guest});
+      if (result.saved === true) return true;
+      if (result.saved === false && result.duplicate === true) return false;
+      throw new Error('Apps Script returned an invalid add_guest result.');
+    },
+
     async incrementActiveDevices(token, tokenVersion) {
       const result = await request('increment_active_devices', {
         token,

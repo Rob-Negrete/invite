@@ -1,41 +1,11 @@
 // api/scripts/encrypt-guests.js
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const crypto = require('node:crypto');
-const { v4: uuidv4 } = require('uuid');
-const { encryptPhone, encryptEnvelopePayload } = require('../crypto/phoneCrypto');
-
-/**
- * Normaliza números celulares de México al formato E.164 de WhatsApp (+521 + 10 dígitos).
- * Acepta entradas como: "55 1234 5678", "525512345678", "+5215512345678".
- */
-function normalizeMxWhatsAppPhone(rawPhone) {
-  const digits = String(rawPhone ?? '').replace(/\D/g, '');
-
-  let normalized;
-  if (digits.length === 10) {
-    normalized = `+521${digits}`;
-  } else if (digits.length === 12 && digits.startsWith('52')) {
-    normalized = `+521${digits.slice(2)}`;
-  } else if (digits.length === 13 && digits.startsWith('521')) {
-    normalized = `+${digits}`;
-  } else {
-    throw new Error(`Longitud o prefijo inválido ("${rawPhone}"). Se esperan 10 dígitos nacionales o prefijo +521.`);
-  }
-
-  if (!/^\+521\d{10}$/.test(normalized)) {
-    throw new Error(`Formato final inválido: ${normalized}`);
-  }
-
-  return normalized;
-}
-
-/**
- * Genera un ID aleatorio URL-safe de 8 caracteres para evitar enumeración secuencial.
- */
-function generateInvitationId() {
-  return uuidv4();
-}
+const {
+  createGuestRecord,
+  generateInvitationId,
+  sheetSafeGuestName
+} = require('../guests/create-guest-record');
 
 async function main() {
   if (!process.env.PHONE_ENCRYPTION_KEY) {
@@ -80,56 +50,33 @@ async function main() {
   const rows = [header];
 
   for (const [index, guest] of guests.entries()) {
-    const nombre = String(guest.guest ?? '').trim();
-    if (!nombre) {
-      throw new Error(`Fila ${index + 1}: El campo "nombre" es obligatorio.`);
-    }
-
-    // Evita inyección de fórmulas si el nombre inicia con caracteres especiales en Sheets
-    const safeNombre = /^[=+\-@]/.test(nombre) ? `'${nombre}` : nombre;
-
-    const normalizedPhone = normalizeMxWhatsAppPhone(guest.phone);
-    if (seenPhones.has(normalizedPhone)) {
-      throw new Error(`Fila ${index + 1} (${nombre}): Teléfono duplicado (${normalizedPhone}).`);
-    }
-    seenPhones.add(normalizedPhone);
-
     let invitationId = guest.id ? String(guest.id).trim() : generateInvitationId();
     while (seenIds.has(invitationId)) {
       invitationId = generateInvitationId();
     }
     seenIds.add(invitationId);
 
-    const encryptedPhone = encryptPhone(normalizedPhone);
-
-    const maxCompanions = Number.isInteger(guest.max_companions) && guest.max_companions >= 0
-      ? guest.max_companions
-      : 0;
-
-    const relationship = String(guest.relationship ?? '').trim().toUpperCase();
-
-    const table = String(guest.table ?? '').trim();
-
-    const last4Phone = normalizedPhone.slice(-4);
-
-    const inviteType = maxCompanions > 0 ? 'SHARED' : 'INDIVIDUAL';
-
-    const guestToken = invitationId;
-    const envelopeToken = encryptEnvelopePayload({ t: guestToken, n: nombre });
-    const invitationUrl = `${baseUrl}/#${envelopeToken}`;
+    const {record, normalizedPhone} = createGuestRecord(guest, {
+      invitationBaseUrl: baseUrl,
+      id: invitationId
+    });
+    if (seenPhones.has(normalizedPhone)) {
+      throw new Error(`Fila ${index + 1} (${record.guest}): Teléfono duplicado (${normalizedPhone}).`);
+    }
+    seenPhones.add(normalizedPhone);
 
     rows.push([
-      invitationId,
-      safeNombre,
-      maxCompanions,
-      relationship,
-      table,
-      '*' + last4Phone,
-      inviteType,
-      encryptedPhone,
-      '0',
-      '1',
-      invitationUrl
+      record.token,
+      sheetSafeGuestName(record.guest),
+      record.max_companions,
+      record.relationship,
+      record.table,
+      '*' + record.last4_phone,
+      record.type,
+      record.encrypted_phone,
+      String(record.active_devices),
+      String(record.token_version),
+      record.invitation_url
     ].join('\t'));
   }
 
