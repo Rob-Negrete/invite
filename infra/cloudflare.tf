@@ -56,11 +56,7 @@ resource "cloudflare_ruleset" "waf_skip_whatsapp_media" {
       products = [
         "bic",
         "hot",
-        "ratelimit",
         "securityLevel",
-        "uablock",
-        "waf",
-        "zonelockdown",
       ]
     }
     expression  = "(http.host eq \"${var.domain_name}\" and http.request.uri.path eq \"/assets/images/envelope-preview.jpg\")"
