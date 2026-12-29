@@ -13,7 +13,8 @@ const {
   createAuthService
 } = require('./auth/service');
 const {createOtpService} = require('./auth/otp-service');
-const {decryptEnvelopePayload} = require('./crypto/phoneCrypto');
+const {decryptEnvelopePayload, decryptPhone, encryptEnvelopePayload} = require('./crypto/phoneCrypto');
+const {sendInvitationWhatsApp} = require('./auth/whatsapp');
 const {createGuestRecord} = require('./guests/create-guest-record');
 const {createInvertedOtpService} = require('./auth/inverted-otp-service');
 const {
@@ -420,6 +421,8 @@ function createInvitationServer(options = {}) {
   if (typeof sessionSecret !== 'string' || sessionSecret.length < 32) {
     throw new Error('SESSION_SECRET must contain at least 32 characters in deployed environments.');
   }
+  const sendInvitation = options.sendInvitation || sendInvitationWhatsApp;
+  const maxInvitationBatch = 50;
   const logger = options.logger || (appsScriptRsvpStore
     ? (event) => appsScriptRsvpStore.logEvent(event)
     : async (event) => {
@@ -1141,6 +1144,76 @@ function createInvitationServer(options = {}) {
         sendJson(res, 200, {ok: true}, {
           'Set-Cookie': `${ADMIN_SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookie}`
         });
+        return;
+      }
+
+      if (url.pathname === '/api/admin/invitations/send' && req.method === 'POST') {
+        if (!isSameOrigin(req)) {
+          sendJson(res, 403, {error: 'Origen no permitido.'});
+          return;
+        }
+        if (!hasValidAdminSession(req.headers.cookie, sessionSecret)) {
+          sendJson(res, 401, {error: 'Inicia sesión para enviar invitaciones.'});
+          return;
+        }
+        const body = await readRequestJson(req);
+        const rawTokens = Array.isArray(body.tokens) ? body.tokens : [];
+        const tokens = [...new Set(rawTokens.filter((token) => typeof token === 'string' && token.trim()))];
+        if (tokens.length === 0) {
+          sendJson(res, 400, {error: 'Selecciona al menos un invitado.'});
+          return;
+        }
+        if (tokens.length > maxInvitationBatch) {
+          sendJson(res, 400, {error: `Máximo ${maxInvitationBatch} invitaciones por envío.`});
+          return;
+        }
+
+        const results = [];
+        let sent = 0;
+        let failed = 0;
+        for (const token of tokens) {
+          const guest = authService.getGuestByToken(token);
+          if (!guest) {
+            failed += 1;
+            results.push({token, status: 'error', error: 'Invitado no encontrado.'});
+            continue;
+          }
+          if (!guest.encrypted_phone) {
+            failed += 1;
+            results.push({token, guest: guest.guest, status: 'error', error: 'No tiene teléfono cifrado.'});
+            continue;
+          }
+
+          let plainPhone;
+          let envelopeToken = '';
+          try {
+            plainPhone = decryptPhone(guest.encrypted_phone);
+            if (guest.invitation_url) {
+              envelopeToken = new URL(guest.invitation_url).hash.slice(1);
+            }
+            if (!envelopeToken) {
+              envelopeToken = encryptEnvelopePayload({t: guest.token, n: guest.guest});
+            }
+            const sendResult = await sendInvitation(plainPhone, guest.guest, envelopeToken);
+            sent += 1;
+            results.push({
+              token,
+              guest: guest.guest,
+              status: 'sent',
+              ...(sendResult?.mock ? {mock: true} : {})
+            });
+          } catch (error) {
+            failed += 1;
+            results.push({
+              token,
+              guest: guest.guest,
+              status: 'error',
+              error: error.message || 'Error al enviar por WhatsApp.'
+            });
+          }
+        }
+
+        sendJson(res, 200, {ok: true, sent, failed, results});
         return;
       }
 

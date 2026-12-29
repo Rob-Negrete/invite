@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {afterEach, beforeEach, test} = require('node:test');
 const {createGuestRecord} = require('../api/guests/create-guest-record');
-const {decryptEnvelopePayload, decryptPhone} = require('../api/crypto/phoneCrypto');
+const {decryptEnvelopePayload, decryptPhone, encryptPhone} = require('../api/crypto/phoneCrypto');
 const {createInvitationServer} = require('../api/server');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -417,4 +417,70 @@ test('GET /api/admin/guests reads RSVPs via Apps Script get_all_rsvps', async ()
   });
   assert.equal(data.guests[0].rsvp_status, 'accepted');
   assert.equal(data.guests[0].rsvp.companions, 1);
+});
+
+test('POST /api/admin/invitations/send decrypts phone, extracts envelopeToken, and reports per-guest results', async () => {
+  const sentCalls = [];
+  const files = await createTempFiles();
+  const sampleGuests = [
+    {
+      token: 'send-guest-1',
+      guest: 'Familia Demo',
+      max_companions: 2,
+      relationship: 'FAMILY_FRIEND',
+      table: 'C1',
+      last4_phone: '5678',
+      type: 'SHARED',
+      encrypted_phone: encryptPhone('+5215512345678'),
+      invitation_url: 'https://los-xv-de-lory.online/#env-token-abc'
+    },
+    {
+      token: 'send-guest-no-phone',
+      guest: 'Sin Telefono',
+      max_companions: 0,
+      relationship: 'FRIEND',
+      table: 'C2',
+      last4_phone: '0000',
+      type: 'INDIVIDUAL',
+      encrypted_phone: '',
+      invitation_url: 'https://los-xv-de-lory.online/#env-token-xyz'
+    }
+  ];
+
+  const server = createInvitationServer({
+    ...files,
+    guests: sampleGuests,
+    adminAccessCode: ADMIN_CODE,
+    sendInvitation: async (plainPhone, guestName, envelopeToken) => {
+      sentCalls.push({plainPhone, guestName, envelopeToken});
+      return {mock: true};
+    },
+    eventEnvironment: {},
+    staticRoot: FRONTEND_ROOT
+  });
+  await listen(server);
+  servers.push(server);
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  // Rejects unauthenticated send
+  const unauthRes = await postJson(`${baseUrl}/api/admin/invitations/send`, {tokens: ['send-guest-1']});
+  assert.equal(unauthRes.status, 401);
+
+  const loginRes = await postJson(`${baseUrl}/api/admin/login`, {code: ADMIN_CODE});
+  const adminCookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
+
+  const sendRes = await postJson(`${baseUrl}/api/admin/invitations/send`, {
+    tokens: ['send-guest-1', 'send-guest-no-phone', 'missing-token', 'send-guest-1']
+  }, adminCookie);
+  assert.equal(sendRes.status, 200);
+  const data = await sendRes.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.sent, 1);
+  assert.equal(data.failed, 2);
+  assert.deepEqual(sentCalls, [{
+    plainPhone: '+5215512345678',
+    guestName: 'Familia Demo',
+    envelopeToken: 'env-token-abc'
+  }]);
+  assert.equal(JSON.stringify(data).includes('+5215512345678'), false);
 });
