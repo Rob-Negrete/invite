@@ -48,6 +48,10 @@
     .badge.declined{color:#ffb6ad}
     .badge.pending{color:#e5c27b}
     .mini-btn{width:auto;min-height:34px;margin-top:0;padding:5px 12px;font-size:13px}
+    .bulk-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin:0 0 12px;padding:10px 14px;background:#260711;border:1px solid #e5c27b44}
+    .check-label{display:inline-flex;align-items:center;gap:8px;margin:0;color:var(--cream);font-weight:500;font-size:14px;cursor:pointer}
+    .check-label input[type="checkbox"],.guest-check{width:18px;height:18px;min-height:18px;padding:0;margin:0;accent-color:var(--gold);cursor:pointer;flex:0 0 auto}
+    .send-btn{width:auto;min-height:38px;margin-top:0;padding:6px 16px;font-size:14px}
     .empty{padding:18px;text-align:center;color:var(--muted);background:#300a17;border:1px dashed #e5c27b44}
     [hidden]{display:none!important}
     @media(max-width:520px){body{padding:12px}main{margin:2vh auto}.row{grid-template-columns:1fr;gap:0}.filter-btn,.refresh-btn{flex:1 1 auto}}
@@ -125,6 +129,13 @@
           <input id="search-input" class="search-input" type="search" placeholder="Buscar por nombre o mesa...">
           <button id="refresh-button" class="secondary refresh-btn" type="button">Actualizar</button>
         </div>
+        <div class="bulk-bar">
+          <label class="check-label">
+            <input id="select-visible" type="checkbox">
+            <span>Seleccionar visibles</span>
+          </label>
+          <button id="send-button" type="button" class="send-btn" disabled>Enviar invitación (0)</button>
+        </div>
         <p id="list-status" class="status" role="status" aria-live="polite"></p>
         <div id="guest-list" class="guest-list"></div>
       </section>
@@ -150,6 +161,8 @@
     const listStatusEl = document.getElementById('list-status');
     const searchInput = document.getElementById('search-input');
     const refreshButton = document.getElementById('refresh-button');
+    const selectVisibleCheckbox = document.getElementById('select-visible');
+    const sendButton = document.getElementById('send-button');
     const filterButtons = [...document.querySelectorAll('.filter-btn')];
     const relationshipLabels = new Map([
       ['FRIEND', 'Amistad'],
@@ -164,20 +177,45 @@
     ]);
     let allGuests = [];
     let currentFilter = 'all';
+    const selectedTokens = new Set();
 
     function setStatus(message, isOk = false) {
       statusEl.textContent = message;
       statusEl.className = isOk ? 'status ok' : 'status';
     }
 
-    function renderGuestList() {
+    function setListStatus(message, isOk = false) {
+      listStatusEl.textContent = message;
+      listStatusEl.className = isOk ? 'status ok' : 'status';
+    }
+
+    function getVisibleGuests() {
       const query = searchInput.value.trim().toLowerCase();
-      const filtered = allGuests.filter((item) => {
+      return allGuests.filter((item) => {
         if (currentFilter !== 'all' && item.rsvp_status !== currentFilter) return false;
         if (!query) return true;
         return item.guest.toLowerCase().includes(query) ||
           (item.table || '').toLowerCase().includes(query);
       });
+    }
+
+    function updateSelectionUi(visible) {
+      const count = selectedTokens.size;
+      sendButton.textContent = `Enviar invitación (${count})`;
+      sendButton.disabled = count === 0;
+      if (visible.length === 0) {
+        selectVisibleCheckbox.checked = false;
+        selectVisibleCheckbox.indeterminate = false;
+        return;
+      }
+      const selectedVisible = visible.filter((item) => selectedTokens.has(item.token)).length;
+      selectVisibleCheckbox.checked = selectedVisible === visible.length;
+      selectVisibleCheckbox.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
+    }
+
+    function renderGuestList() {
+      const filtered = getVisibleGuests();
+      updateSelectionUi(filtered);
 
       guestListEl.replaceChildren();
       if (filtered.length === 0) {
@@ -193,6 +231,21 @@
       for (const item of filtered) {
         const card = document.createElement('div');
         card.className = 'guest-card';
+
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'guest-check';
+        checkbox.checked = selectedTokens.has(item.token);
+        checkbox.setAttribute('aria-label', `Seleccionar a ${item.guest}`);
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) {
+            selectedTokens.add(item.token);
+          } else {
+            selectedTokens.delete(item.token);
+          }
+          updateSelectionUi(getVisibleGuests());
+        });
+        card.appendChild(checkbox);
 
         const info = document.createElement('div');
         info.className = 'guest-info';
@@ -281,6 +334,8 @@
       } else {
         resultPanel.hidden = true;
         allGuests = [];
+        selectedTokens.clear();
+        updateSelectionUi([]);
         guestListEl.replaceChildren();
       }
     }
@@ -364,6 +419,55 @@
         renderGuestList();
       });
     }
+
+    selectVisibleCheckbox.addEventListener('change', () => {
+      const visible = getVisibleGuests();
+      for (const item of visible) {
+        if (selectVisibleCheckbox.checked) {
+          selectedTokens.add(item.token);
+        } else {
+          selectedTokens.delete(item.token);
+        }
+      }
+      renderGuestList();
+    });
+
+    sendButton.addEventListener('click', async () => {
+      const tokens = [...selectedTokens];
+      if (tokens.length === 0) return;
+      const confirmed = window.confirm(
+        tokens.length === 1
+          ? '¿Enviar la invitación por WhatsApp al invitado seleccionado?'
+          : `¿Enviar la invitación por WhatsApp a ${tokens.length} invitados seleccionados?`
+      );
+      if (!confirmed) return;
+
+      sendButton.disabled = true;
+      sendButton.textContent = 'Enviando...';
+      setListStatus('');
+      try {
+        const data = await requestJson('/api/admin/invitations/send', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({tokens})
+        });
+        const results = Array.isArray(data.results) ? data.results : [];
+        const errors = [];
+        for (const result of results) {
+          if (result.status === 'sent') {
+            selectedTokens.delete(result.token);
+          } else {
+            errors.push(`${result.guest || result.token}: ${result.error || 'Error'}`);
+          }
+        }
+        const summary = `Enviadas: ${data.sent ?? 0} · Fallidas: ${data.failed ?? 0}`;
+        setListStatus(errors.length > 0 ? `${summary} (${errors.join('; ')})` : summary, errors.length === 0);
+        renderGuestList();
+      } catch (error) {
+        setListStatus(error.message);
+        updateSelectionUi(getVisibleGuests());
+      }
+    });
 
     searchInput.addEventListener('input', renderGuestList);
     refreshButton.addEventListener('click', loadGuests);
