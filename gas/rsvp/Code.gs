@@ -50,6 +50,9 @@ function doPost(e) {
       var rsvp = getRsvp_(request.token_hash);
       return jsonResponse_({ok: true, found: rsvp !== null, record: rsvp});
     }
+    if (request.action === 'get_all_rsvps') {
+      return jsonResponse_({ok: true, rsvps: getAllRsvps_()});
+    }
     if (request.action === 'save_rsvp') {
       return jsonResponse_(saveRsvp_(request));
     }
@@ -212,6 +215,24 @@ function getRsvp_(tokenHash) {
     var sheet = getRsvpSheet_();
     var row = findRsvpRow_(sheet, tokenHash);
     return row === null ? null : readRsvpRecord_(sheet, row);
+  });
+}
+
+function getAllRsvps_() {
+  var sheet = getRsvpSheet_();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  var values = sheet.getRange(2, 1, lastRow - 1, RSVP_HEADERS.length).getValues();
+  return values.filter(function(row) {
+    return row[0] !== '';
+  }).map(function(row) {
+    return {
+      token_hash: String(row[0]),
+      guest: String(row[1]),
+      attendance: String(row[2]),
+      companions: Number(row[3]),
+      submitted_at: new Date(row[4]).toISOString()
+    };
   });
 }
 

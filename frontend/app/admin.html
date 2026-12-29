@@ -9,7 +9,7 @@
     :root{color-scheme:dark;--wine:#310815;--panel:#4a1020;--gold:#e5c27b;--cream:#fff8ed;--muted:#e4cfd1;--danger:#ffb6ad;--success:#b7e4c7}
     *{box-sizing:border-box}
     body{min-height:100vh;margin:0;padding:24px;background:linear-gradient(145deg,#22050e,var(--wine));color:var(--cream);font:16px/1.5 system-ui,sans-serif}
-    main{width:min(100%,640px);margin:5vh auto;padding:clamp(22px,6vw,42px);border:1px solid #e5c27b66;background:var(--panel);box-shadow:14px 14px 0 #20050d}
+    main{width:min(100%,860px);margin:5vh auto;padding:clamp(22px,6vw,42px);border:1px solid #e5c27b66;background:var(--panel);box-shadow:14px 14px 0 #20050d}
     h1,h2{color:var(--gold);font-family:Georgia,serif;font-weight:400}
     h1{margin-top:0;font-size:clamp(27px,6vw,38px)}
     h2{margin:0 0 8px;font-size:24px}
@@ -27,8 +27,30 @@
     .result{margin-top:24px;padding:18px;background:#300a17;border:1px solid #e5c27b55}
     .result-url{word-break:break-all;margin:10px 0 0;padding:10px;background:#260711;border:1px solid #e5c27b44;color:var(--cream);font-family:ui-monospace,monospace;font-size:13px}
     .meta{margin:8px 0 0;font-size:14px;color:var(--muted)}
+    .list-section{margin-top:36px;padding-top:26px;border-top:1px solid #e5c27b55}
+    .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:16px 0 20px}
+    .stat{padding:12px;background:#300a17;border:1px solid #e5c27b44}
+    .stat strong{display:block;color:var(--gold);font-size:22px}
+    .stat span{font-size:12px;color:var(--muted)}
+    .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+    .filter-btn{width:auto;min-height:38px;margin-top:0;padding:6px 14px;background:transparent;color:var(--gold);font-size:14px}
+    .filter-btn.active{background:var(--gold);color:var(--wine)}
+    .search-input{flex:1 1 200px;min-height:38px;padding:8px 12px;font-size:14px}
+    .refresh-btn{width:auto;min-height:38px;margin-top:0;padding:6px 14px;font-size:14px}
+    .guest-list{display:grid;gap:10px}
+    .guest-card{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:14px;background:#300a17;border:1px solid #e5c27b44}
+    .guest-info{min-width:0;flex:1 1 260px}
+    .guest-title{margin:0;color:var(--cream);font-weight:650;font-size:16px}
+    .guest-sub{margin:4px 0 0;color:var(--muted);font-size:13px}
+    .guest-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+    .badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid currentColor}
+    .badge.accepted{color:#b7e4c7}
+    .badge.declined{color:#ffb6ad}
+    .badge.pending{color:#e5c27b}
+    .mini-btn{width:auto;min-height:34px;margin-top:0;padding:5px 12px;font-size:13px}
+    .empty{padding:18px;text-align:center;color:var(--muted);background:#300a17;border:1px dashed #e5c27b44}
     [hidden]{display:none!important}
-    @media(max-width:520px){body{padding:12px}main{margin:2vh auto}.row{grid-template-columns:1fr;gap:0}}
+    @media(max-width:520px){body{padding:12px}main{margin:2vh auto}.row{grid-template-columns:1fr;gap:0}.filter-btn,.refresh-btn{flex:1 1 auto}}
   </style>
 </head>
 <body>
@@ -86,6 +108,27 @@
         <button id="copy-button" class="secondary" type="button">Copiar enlace de invitación</button>
       </section>
 
+      <section class="list-section">
+        <h2>Lista de invitados y confirmaciones</h2>
+        <div class="stats">
+          <div class="stat"><strong id="stat-total">0</strong><span>Invitaciones</span></div>
+          <div class="stat"><strong id="stat-accepted">0</strong><span>Confirmaron</span></div>
+          <div class="stat"><strong id="stat-declined">0</strong><span>No asisten</span></div>
+          <div class="stat"><strong id="stat-pending">0</strong><span>Pendientes</span></div>
+          <div class="stat"><strong id="stat-people">0</strong><span>Personas confirmadas</span></div>
+        </div>
+        <div class="toolbar">
+          <button class="filter-btn active" type="button" data-status="all">Todos</button>
+          <button class="filter-btn" type="button" data-status="accepted">Confirmaron</button>
+          <button class="filter-btn" type="button" data-status="declined">No asisten</button>
+          <button class="filter-btn" type="button" data-status="pending">Pendientes</button>
+          <input id="search-input" class="search-input" type="search" placeholder="Buscar por nombre o mesa...">
+          <button id="refresh-button" class="secondary refresh-btn" type="button">Actualizar</button>
+        </div>
+        <p id="list-status" class="status" role="status" aria-live="polite"></p>
+        <div id="guest-list" class="guest-list"></div>
+      </section>
+
       <button id="logout-button" class="secondary" type="button">Cerrar sesión</button>
     </section>
   </main>
@@ -103,10 +146,122 @@
     const resultUrl = document.getElementById('result-url');
     const copyButton = document.getElementById('copy-button');
     const logoutButton = document.getElementById('logout-button');
+    const guestListEl = document.getElementById('guest-list');
+    const listStatusEl = document.getElementById('list-status');
+    const searchInput = document.getElementById('search-input');
+    const refreshButton = document.getElementById('refresh-button');
+    const filterButtons = [...document.querySelectorAll('.filter-btn')];
+    const relationshipLabels = new Map([
+      ['FRIEND', 'Amistad'],
+      ['RELATIVES', 'Parientes'],
+      ['FAMILY_FRIEND', 'Amigos de la familia'],
+      ['CORE_FAMILY', 'Núcleo Familiar']
+    ]);
+    const statusLabels = new Map([
+      ['accepted', 'Confirmó'],
+      ['declined', 'No asiste'],
+      ['pending', 'Pendiente']
+    ]);
+    let allGuests = [];
+    let currentFilter = 'all';
 
     function setStatus(message, isOk = false) {
       statusEl.textContent = message;
       statusEl.className = isOk ? 'status ok' : 'status';
+    }
+
+    function renderGuestList() {
+      const query = searchInput.value.trim().toLowerCase();
+      const filtered = allGuests.filter((item) => {
+        if (currentFilter !== 'all' && item.rsvp_status !== currentFilter) return false;
+        if (!query) return true;
+        return item.guest.toLowerCase().includes(query) ||
+          (item.table || '').toLowerCase().includes(query);
+      });
+
+      guestListEl.replaceChildren();
+      if (filtered.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'empty';
+        empty.textContent = allGuests.length === 0
+          ? 'Aún no hay invitados registrados.'
+          : 'No hay invitados que coincidan con el filtro.';
+        guestListEl.appendChild(empty);
+        return;
+      }
+
+      for (const item of filtered) {
+        const card = document.createElement('div');
+        card.className = 'guest-card';
+
+        const info = document.createElement('div');
+        info.className = 'guest-info';
+
+        const title = document.createElement('p');
+        title.className = 'guest-title';
+        title.textContent = item.guest;
+
+        const sub = document.createElement('p');
+        sub.className = 'guest-sub';
+        const relLabel = relationshipLabels.get(item.relationship) || item.relationship;
+        const typeLabel = item.type === 'SHARED' ? `Compartida (+${item.max_companions})` : 'Individual';
+        const rsvpDetail = item.rsvp_status === 'accepted' && item.rsvp
+          ? ` · Asisten: ${1 + item.rsvp.companions}`
+          : '';
+        sub.textContent = `${relLabel} · ${typeLabel} · Mesa: ${item.table || 'Sin asignar'} · Tel: ****${item.last4_phone}${rsvpDetail}`;
+
+        info.appendChild(title);
+        info.appendChild(sub);
+
+        const actions = document.createElement('div');
+        actions.className = 'guest-actions';
+
+        const badge = document.createElement('span');
+        badge.className = `badge ${item.rsvp_status}`;
+        badge.textContent = statusLabels.get(item.rsvp_status) || 'Pendiente';
+        actions.appendChild(badge);
+
+        if (item.invitation_url) {
+          const btn = document.createElement('button');
+          btn.className = 'secondary mini-btn';
+          btn.type = 'button';
+          btn.textContent = 'Copiar enlace';
+          btn.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(item.invitation_url);
+              btn.textContent = 'Copiado';
+              setTimeout(() => { btn.textContent = 'Copiar enlace'; }, 1800);
+            } catch {
+              listStatusEl.textContent = 'No se pudo copiar automáticamente el enlace.';
+            }
+          });
+          actions.appendChild(btn);
+        }
+
+        card.appendChild(info);
+        card.appendChild(actions);
+        guestListEl.appendChild(card);
+      }
+    }
+
+    async function loadGuests() {
+      listStatusEl.textContent = '';
+      refreshButton.disabled = true;
+      try {
+        const data = await requestJson('/api/admin/guests');
+        allGuests = Array.isArray(data.guests) ? data.guests : [];
+        const s = data.summary || {};
+        document.getElementById('stat-total').textContent = String(s.total ?? 0);
+        document.getElementById('stat-accepted').textContent = String(s.accepted ?? 0);
+        document.getElementById('stat-declined').textContent = String(s.declined ?? 0);
+        document.getElementById('stat-pending').textContent = String(s.pending ?? 0);
+        document.getElementById('stat-people').textContent = String(s.confirmed_people ?? 0);
+        renderGuestList();
+      } catch (error) {
+        listStatusEl.textContent = error.message;
+      } finally {
+        refreshButton.disabled = false;
+      }
     }
 
     async function requestJson(path, options = {}) {
@@ -121,8 +276,12 @@
     function showAuthenticated(isAuthenticated) {
       loginPanel.hidden = isAuthenticated;
       adminPanel.hidden = !isAuthenticated;
-      if (!isAuthenticated) {
+      if (isAuthenticated) {
+        loadGuests();
+      } else {
         resultPanel.hidden = true;
+        allGuests = [];
+        guestListEl.replaceChildren();
       }
     }
 
@@ -177,6 +336,7 @@
         guestForm.reset();
         document.getElementById('max-companions').value = '0';
         setStatus('Invitado guardado correctamente.', true);
+        await loadGuests();
       } catch (error) {
         setStatus(error.message);
       } finally {
@@ -194,6 +354,19 @@
         setStatus('No se pudo copiar automáticamente. Selecciona el enlace y cópialo manualmente.');
       }
     });
+
+    for (const btn of filterButtons) {
+      btn.addEventListener('click', () => {
+        currentFilter = btn.dataset.status || 'all';
+        for (const other of filterButtons) {
+          other.classList.toggle('active', other === btn);
+        }
+        renderGuestList();
+      });
+    }
+
+    searchInput.addEventListener('input', renderGuestList);
+    refreshButton.addEventListener('click', loadGuests);
 
     logoutButton.addEventListener('click', async () => {
       try {

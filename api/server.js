@@ -1144,6 +1144,79 @@ function createInvitationServer(options = {}) {
         return;
       }
 
+      if (url.pathname === '/api/admin/guests' && req.method === 'GET') {
+        if (!hasValidAdminSession(req.headers.cookie, sessionSecret)) {
+          sendJson(res, 401, {error: 'Inicia sesión para administrar invitados.'});
+          return;
+        }
+        const statusFilter = (url.searchParams.get('status') || 'all').trim().toLowerCase();
+        if (!['all', 'accepted', 'declined', 'pending'].includes(statusFilter)) {
+          sendJson(res, 400, {error: 'Filtro de estado no válido.'});
+          return;
+        }
+        const rsvpByHash = new Map();
+        if (appsScriptRsvpStore) {
+          const allRsvps = await appsScriptRsvpStore.getAllRsvps();
+          for (const item of allRsvps) {
+            if (item && typeof item.token_hash === 'string') {
+              rsvpByHash.set(item.token_hash, item);
+            }
+          }
+        } else {
+          const rsvps = await getRsvps();
+          for (const [tokenHash, record] of Object.entries(rsvps)) {
+            rsvpByHash.set(tokenHash, record);
+          }
+        }
+
+        const summary = {
+          total: currentGuests.length,
+          accepted: 0,
+          declined: 0,
+          pending: 0,
+          confirmed_people: 0
+        };
+        const items = currentGuests.map((guest) => {
+          const tokenHash = authService.hashToken(guest.token);
+          const rsvp = rsvpByHash.get(tokenHash) || null;
+          let rsvpStatus = 'pending';
+          if (rsvp?.attendance === 'Sí, asistiré') {
+            rsvpStatus = 'accepted';
+            summary.accepted += 1;
+            summary.confirmed_people += 1 + (Number(rsvp.companions) || 0);
+          } else if (rsvp?.attendance === 'No podré asistir') {
+            rsvpStatus = 'declined';
+            summary.declined += 1;
+          } else {
+            summary.pending += 1;
+          }
+          return {
+            token: guest.token,
+            guest: guest.guest,
+            max_companions: guest.max_companions,
+            relationship: guest.relationship,
+            table: guest.table || '',
+            last4_phone: guest.last4_phone,
+            type: guest.type,
+            invitation_url: guest.invitation_url || '',
+            rsvp_status: rsvpStatus,
+            rsvp: rsvp
+              ? {
+                attendance: rsvp.attendance,
+                companions: Number(rsvp.companions) || 0,
+                submitted_at: rsvp.submitted_at
+              }
+              : null
+          };
+        });
+
+        const filtered = statusFilter === 'all'
+          ? items
+          : items.filter((item) => item.rsvp_status === statusFilter);
+        sendJson(res, 200, {ok: true, summary, guests: filtered});
+        return;
+      }
+
       if (url.pathname === '/api/admin/guests' && req.method === 'POST') {
         if (!isSameOrigin(req)) {
           sendJson(res, 403, {error: 'Origen no permitido.'});
