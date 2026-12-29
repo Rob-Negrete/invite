@@ -95,6 +95,14 @@ function createAppsScriptRsvpStore({url, secret}) {
       return result.found ? result.record : null;
     },
 
+    async getAllRsvps() {
+      const result = await request('get_all_rsvps', {});
+      if (!Array.isArray(result.rsvps)) {
+        throw new Error('Apps Script RSVP endpoint returned an invalid RSVP list.');
+      }
+      return result.rsvps;
+    },
+
     async save(tokenHash, guest, record) {
       validateTokenHash(tokenHash);
       const result = await request('save_rsvp', {

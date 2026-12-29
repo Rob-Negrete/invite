@@ -232,3 +232,189 @@ test('POST /api/admin/guests forwards add_guest to Apps Script endpoint', async 
   assert.match(receivedActions[0].guest.invitation_url, /^https:\/\/invite\.example\.com\/#.+/);
   assert.equal(decryptPhone(receivedActions[0].guest.encrypted_phone), '+5215544332211');
 });
+
+test('GET /api/admin/guests joins RSVPs, computes summary, and supports status filters', async () => {
+  const files = await createTempFiles();
+  const hash = (token) => crypto.createHash('sha256').update(token).digest('hex');
+
+  const sampleGuests = [
+    {
+      token: 'guest-accepted',
+      guest: 'Familia Uno',
+      max_companions: 3,
+      relationship: 'CORE_FAMILY',
+      table: 'A1',
+      last4_phone: '1111',
+      type: 'SHARED',
+      encrypted_phone: 'secret-cipher-1',
+      invitation_url: 'https://invite.example.com/#env1'
+    },
+    {
+      token: 'guest-declined',
+      guest: 'Invitado Dos',
+      max_companions: 0,
+      relationship: 'FRIEND',
+      table: 'A2',
+      last4_phone: '2222',
+      type: 'INDIVIDUAL',
+      encrypted_phone: 'secret-cipher-2',
+      invitation_url: 'https://invite.example.com/#env2'
+    },
+    {
+      token: 'guest-pending',
+      guest: 'Familia Tres',
+      max_companions: 2,
+      relationship: 'RELATIVES',
+      table: '',
+      last4_phone: '3333',
+      type: 'SHARED',
+      encrypted_phone: 'secret-cipher-3',
+      invitation_url: 'https://invite.example.com/#env3'
+    }
+  ];
+
+  const sampleRsvps = {
+    [hash('guest-accepted')]: {
+      guest: 'Familia Uno',
+      attendance: 'Sí, asistiré',
+      companions: 2,
+      submitted_at: '2026-12-28T20:00:00.000Z'
+    },
+    [hash('guest-declined')]: {
+      guest: 'Invitado Dos',
+      attendance: 'No podré asistir',
+      companions: 0,
+      submitted_at: '2026-12-28T21:00:00.000Z'
+    }
+  };
+
+  await fs.writeFile(files.dataFile, JSON.stringify(sampleGuests));
+  await fs.writeFile(files.rsvpFile, JSON.stringify(sampleRsvps));
+
+  const server = createInvitationServer({
+    ...files,
+    adminAccessCode: ADMIN_CODE,
+    eventEnvironment: {},
+    staticRoot: FRONTEND_ROOT
+  });
+  await listen(server);
+  servers.push(server);
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  // Rejects unauthenticated access
+  const unauthRes = await fetch(`${baseUrl}/api/admin/guests`);
+  assert.equal(unauthRes.status, 401);
+
+  const loginRes = await postJson(`${baseUrl}/api/admin/login`, {code: ADMIN_CODE});
+  const adminCookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
+
+  // Full list + summary
+  const allRes = await fetch(`${baseUrl}/api/admin/guests`, {headers: {Cookie: adminCookie}});
+  assert.equal(allRes.status, 200);
+  const allData = await allRes.json();
+  assert.deepEqual(allData.summary, {
+    total: 3,
+    accepted: 1,
+    declined: 1,
+    pending: 1,
+    confirmed_people: 3
+  });
+  assert.equal(allData.guests.length, 3);
+  for (const guest of allData.guests) {
+    assert.equal('encrypted_phone' in guest, false);
+  }
+
+  // Filter by status=accepted
+  const acceptedRes = await fetch(`${baseUrl}/api/admin/guests?status=accepted`, {
+    headers: {Cookie: adminCookie}
+  });
+  const acceptedData = await acceptedRes.json();
+  assert.equal(acceptedData.guests.length, 1);
+  assert.equal(acceptedData.guests[0].guest, 'Familia Uno');
+  assert.equal(acceptedData.guests[0].rsvp_status, 'accepted');
+  assert.equal(acceptedData.guests[0].rsvp.companions, 2);
+  // Summary stays full-roster even when filtered
+  assert.equal(acceptedData.summary.total, 3);
+
+  // Filter by status=pending
+  const pendingRes = await fetch(`${baseUrl}/api/admin/guests?status=pending`, {
+    headers: {Cookie: adminCookie}
+  });
+  const pendingData = await pendingRes.json();
+  assert.equal(pendingData.guests.length, 1);
+  assert.equal(pendingData.guests[0].guest, 'Familia Tres');
+  assert.equal(pendingData.guests[0].rsvp, null);
+
+  // Invalid filter returns 400
+  const invalidRes = await fetch(`${baseUrl}/api/admin/guests?status=unknown`, {
+    headers: {Cookie: adminCookie}
+  });
+  assert.equal(invalidRes.status, 400);
+});
+
+test('GET /api/admin/guests reads RSVPs via Apps Script get_all_rsvps', async () => {
+  const hash = (token) => crypto.createHash('sha256').update(token).digest('hex');
+  const fakeGas = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    assert.equal(body.secret, GAS_SECRET);
+
+    res.writeHead(200, {'Content-Type': 'application/json'});
+    if (body.action === 'get_all_rsvps') {
+      res.end(JSON.stringify({
+        ok: true,
+        rsvps: [{
+          token_hash: hash('gas-guest-1'),
+          guest: 'Invitado Uno',
+          attendance: 'Sí, asistiré',
+          companions: 1,
+          submitted_at: '2026-12-28T22:00:00.000Z'
+        }]
+      }));
+      return;
+    }
+    res.end(JSON.stringify({ok: false, error: 'unknown_action'}));
+  });
+  await listen(fakeGas);
+  servers.push(fakeGas);
+  const gasUrl = `http://127.0.0.1:${fakeGas.address().port}/exec`;
+
+  const files = await createTempFiles();
+  const server = createInvitationServer({
+    ...files,
+    gasRsvpUrl: gasUrl,
+    gasRsvpSecret: GAS_SECRET,
+    adminAccessCode: ADMIN_CODE,
+    guests: [{
+      token: 'gas-guest-1',
+      guest: 'Invitado Uno',
+      max_companions: 2,
+      relationship: 'FRIEND',
+      table: 'B1',
+      last4_phone: '4321',
+      type: 'SHARED'
+    }],
+    eventEnvironment: {},
+    staticRoot: FRONTEND_ROOT
+  });
+  await listen(server);
+  servers.push(server);
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const loginRes = await postJson(`${baseUrl}/api/admin/login`, {code: ADMIN_CODE});
+  const adminCookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
+
+  const listRes = await fetch(`${baseUrl}/api/admin/guests`, {headers: {Cookie: adminCookie}});
+  assert.equal(listRes.status, 200);
+  const data = await listRes.json();
+  assert.deepEqual(data.summary, {
+    total: 1,
+    accepted: 1,
+    declined: 0,
+    pending: 0,
+    confirmed_people: 2
+  });
+  assert.equal(data.guests[0].rsvp_status, 'accepted');
+  assert.equal(data.guests[0].rsvp.companions, 1);
+});
