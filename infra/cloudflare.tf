@@ -27,6 +27,8 @@ resource "cloudflare_workers_secret" "api_key" {
   script_name = each.value.script_name
   name        = "API_KEY"
   secret_text = each.value.secrets["API_KEY"]
+
+  depends_on = [cloudflare_workers_secret.worker_origin_token]
 }
 
 resource "cloudflare_workers_secret" "preview_access_aud" {
@@ -34,6 +36,8 @@ resource "cloudflare_workers_secret" "preview_access_aud" {
   script_name = local.cf_workers.preview.script_name
   name        = "PREVIEW_ACCESS_AUD"
   secret_text = cloudflare_zero_trust_access_application.preview.aud
+
+  depends_on = [cloudflare_workers_secret.api_key]
 }
 
 resource "cloudflare_workers_secret" "preview_access_issuer" {
@@ -41,6 +45,8 @@ resource "cloudflare_workers_secret" "preview_access_issuer" {
   script_name = local.cf_workers.preview.script_name
   name        = "PREVIEW_ACCESS_ISSUER"
   secret_text = coalesce(trimspace(lookup(local.preview_secrets, "PREVIEW_ACCESS_ISSUER", "")), "https://${var.cloudflare_access_team_domain}")
+
+  depends_on = [cloudflare_workers_secret.preview_access_aud]
 }
 
 resource "cloudflare_workers_secret" "preview_email_tokens" {
@@ -49,6 +55,8 @@ resource "cloudflare_workers_secret" "preview_email_tokens" {
   script_name = local.cf_workers.preview.script_name
   name        = "PREVIEW_EMAIL_TOKENS"
   secret_text = local.preview_secrets["PREVIEW_EMAIL_TOKENS"]
+
+  depends_on = [cloudflare_workers_secret.preview_access_issuer]
 }
 
 resource "cloudflare_workers_domain" "custom_domain" {
