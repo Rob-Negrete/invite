@@ -692,8 +692,22 @@
     let challengeId = '';
     let challengeToken = '';
 
+    function extractEnvelopeToken() {
+      const hashToken = window.location.hash.slice(1).trim();
+      if (hashToken) return hashToken;
+      const params = new URLSearchParams(window.location.search);
+      const queryToken = (params.get('t') || '').trim();
+      if (!queryToken) return '';
+      params.delete('t');
+      const remainingSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${remainingSearch ? `?${remainingSearch}` : ''}#${queryToken}`;
+      window.history.replaceState(null, '', nextUrl);
+      return queryToken;
+    }
+
+    const urlEnvelopeToken = extractEnvelopeToken();
     if (!hasValidSessionToken()) {
-      envelopeToken = window.location.hash.slice(1).trim();
+      envelopeToken = urlEnvelopeToken;
       if (envelopeToken) {
         fetch('/api/envelope', {
           method: 'POST',
@@ -1010,7 +1024,7 @@
           }
           clearSessionToken();
           if (!envelopeToken) {
-            envelopeToken = window.location.hash.slice(1).trim();
+            envelopeToken = extractEnvelopeToken();
           }
         } catch {
           // Si falla la red, mostramos el formulario normal
