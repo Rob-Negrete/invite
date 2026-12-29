@@ -35,6 +35,12 @@ variable "cloudflare_zone_id" {
   type        = string
 }
 
+variable "cloudflare_access_team_domain" {
+  description = "Cloudflare Zero Trust team domain for Access JWT verification."
+  type        = string
+  default     = "soft-meadow-80c5.cloudflareaccess.com"
+}
+
 variable "domain_name" {
   description = "Root domain name for the invitation."
   type        = string

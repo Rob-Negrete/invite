@@ -705,33 +705,66 @@
       return queryToken;
     }
 
+    function loadEnvelopeDisplayName(token) {
+      if (!token) return;
+      fetch('/api/envelope', {
+        method: 'POST',
+        headers: getApiHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({envelopeToken: token})
+      })
+      .then((res) => {
+        if (!res.ok) throw new Error('Token de sobre inválido');
+        return res.json();
+      })
+      .then((data) => {
+        if (data && data.displayName) {
+          displayName = data.displayName;
+          if (envelopeGuestName) {
+            envelopeGuestName.textContent = displayName;
+            envelopeGuestName.hidden = false;
+          }
+          if (greeting) {
+            greeting.textContent = `${displayName}, celebra conmigo mis quince años.`;
+          }
+        }
+      })
+      .catch((err) => {
+        console.error('Error al cargar sobre:', err);
+      });
+    }
+
+    async function fetchPreviewEnvelope() {
+      try {
+        const res = await fetch('/api/preview-envelope', {
+          credentials: 'same-origin',
+          headers: getApiHeaders()
+        });
+        if (!res.ok) return '';
+        const data = await res.json();
+        const token = data && typeof data.envelopeToken === 'string' ? data.envelopeToken.trim() : '';
+        if (token) {
+          const nextUrl = `${window.location.pathname}${window.location.search}#${token}`;
+          window.history.replaceState(null, '', nextUrl);
+        }
+        return token;
+      } catch {
+        return '';
+      }
+    }
+
     const urlEnvelopeToken = extractEnvelopeToken();
+    let previewEnvelopePromise = Promise.resolve('');
     if (!hasValidSessionToken()) {
       envelopeToken = urlEnvelopeToken;
       if (envelopeToken) {
-        fetch('/api/envelope', {
-          method: 'POST',
-          headers: getApiHeaders({'Content-Type': 'application/json'}),
-          body: JSON.stringify({envelopeToken})
-        })
-        .then((res) => {
-          if (!res.ok) throw new Error('Token de sobre inválido');
-          return res.json();
-        })
-        .then((data) => {
-          if (data && data.displayName) {
-            displayName = data.displayName;
-            if (envelopeGuestName) {
-              envelopeGuestName.textContent = displayName;
-              envelopeGuestName.hidden = false;
-            }
-            if (greeting) {
-              greeting.textContent = `${displayName}, celebra conmigo mis quince años.`;
-            }
+        loadEnvelopeDisplayName(envelopeToken);
+      } else {
+        previewEnvelopePromise = fetchPreviewEnvelope().then((token) => {
+          if (token && !envelopeToken) {
+            envelopeToken = token;
+            loadEnvelopeDisplayName(token);
           }
-        })
-        .catch((err) => {
-          console.error('Error al cargar sobre:', err);
+          return token;
         });
       }
     }
@@ -1024,7 +1057,7 @@
           }
           clearSessionToken();
           if (!envelopeToken) {
-            envelopeToken = extractEnvelopeToken();
+            envelopeToken = extractEnvelopeToken() || (await fetchPreviewEnvelope());
           }
         } catch {
           // Si falla la red, mostramos el formulario normal
@@ -1035,6 +1068,9 @@
       welcomeButton.hidden = true;
       authForm.hidden = false;
       await modePromise;
+      if (!envelopeToken) {
+        envelopeToken = await previewEnvelopePromise;
+      }
       if (!isInvertedOtp() && !envelopeToken) {
         authStatus.textContent = 'Este enlace no incluye un sobre de invitación válido.';
         return;
