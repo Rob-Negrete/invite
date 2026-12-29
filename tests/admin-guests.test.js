@@ -453,7 +453,7 @@ test('POST /api/admin/invitations/send decrypts phone, extracts envelopeToken, a
     adminAccessCode: ADMIN_CODE,
     sendInvitation: async (plainPhone, guestName, envelopeToken) => {
       sentCalls.push({plainPhone, guestName, envelopeToken});
-      return {mock: true};
+      return {messages: [{id: 'wamid.test-123'}]};
     },
     eventEnvironment: {},
     staticRoot: FRONTEND_ROOT
@@ -477,6 +477,7 @@ test('POST /api/admin/invitations/send decrypts phone, extracts envelopeToken, a
   assert.equal(data.ok, true);
   assert.equal(data.sent, 1);
   assert.equal(data.failed, 2);
+  assert.equal(data.results[0].messageId, 'wamid.test-123');
   assert.deepEqual(sentCalls, [{
     plainPhone: '+5215512345678',
     guestName: 'Familia Demo',

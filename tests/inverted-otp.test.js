@@ -1,15 +1,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 
 const {encryptPhone} = require('../api/crypto/phoneCrypto');
 const {createChallengeStore} = require('../api/auth/challenge-store');
 const {
+  extractMessageStatuses,
   normalizeMxPhone10,
   verifyMetaSignature,
   verifyWebhookHandshake
 } = require('../api/auth/meta-webhook');
 const {createInvertedOtpService} = require('../api/auth/inverted-otp-service');
+const {createInvitationServer} = require('../api/server');
 
 const TEST_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const JWT_SECRET = 'test-jwt-secret-at-least-32-chars-long';
@@ -145,4 +150,97 @@ test('Given an expired challenge, When verifyOtp is called, Then it rejects', ()
   const res = service.verifyOtp(session.challengeId, '123456');
   assert.equal(res.ok, false);
   assert.equal(res.status, 401);
+});
+
+test('Given a Meta webhook status payload, When extractMessageStatuses runs, Then it extracts statuses, masked recipient, and error details', () => {
+  const payload = {
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              statuses: [
+                {
+                  id: 'wamid.failed-1',
+                  status: 'failed',
+                  timestamp: '1735450000',
+                  recipient_id: '5215598765432',
+                  errors: [
+                    {
+                      code: 131026,
+                      title: 'Message undeliverable',
+                      message: 'Message undeliverable',
+                      error_data: {details: 'Recipient cannot receive template'}
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  };
+
+  assert.deepEqual(extractMessageStatuses(payload), [
+    {
+      id: 'wamid.failed-1',
+      status: 'failed',
+      recipientLast4: '5432',
+      timestamp: '1735450000',
+      errors: [
+        {
+          code: 131026,
+          title: 'Message undeliverable',
+          message: 'Message undeliverable',
+          details: 'Recipient cannot receive template'
+        }
+      ]
+    }
+  ]);
+});
+
+test('Given a POST /webhook status update, When received by server, Then it acknowledges 200', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'xv-webhook-status-'));
+  const dataFile = path.join(dir, 'guests.json');
+  const rsvpFile = path.join(dir, 'rsvps.json');
+  const checkinEventsFile = path.join(dir, 'checkin-events.json');
+  await fs.writeFile(dataFile, '[]');
+  await fs.writeFile(rsvpFile, '{}');
+  await fs.writeFile(checkinEventsFile, '[]');
+
+  const server = createInvitationServer({
+    dataFile,
+    rsvpFile,
+    checkinEventsFile,
+    guests: [],
+    sessionSecret: 'test-session-secret-at-least-32-chars-long'
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/webhook`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        entry: [{
+          changes: [{
+            value: {
+              statuses: [{
+                id: 'wamid.status-1',
+                status: 'failed',
+                recipient_id: '5215512345678',
+                errors: [{code: 131042, title: 'Business eligibility payment issue'}]
+              }]
+            }
+          }]
+        }]
+      })
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), {received: true});
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, {recursive: true, force: true});
+  }
 });
