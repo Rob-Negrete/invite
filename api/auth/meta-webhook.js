@@ -62,8 +62,38 @@ function extractIncomingMessages(payload) {
   return results;
 }
 
+function extractMessageStatuses(payload) {
+  const results = [];
+  const entries = Array.isArray(payload?.entry) ? payload.entry : [];
+  for (const entry of entries) {
+    const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+    for (const change of changes) {
+      const statuses = Array.isArray(change?.value?.statuses) ? change.value.statuses : [];
+      for (const item of statuses) {
+        if (!item?.id || !item?.status) continue;
+        const rawErrors = Array.isArray(item.errors) ? item.errors : [];
+        const errors = rawErrors.map((err) => ({
+          code: err?.code ?? null,
+          title: err?.title ? String(err.title) : '',
+          message: err?.message ? String(err.message) : '',
+          details: err?.error_data?.details ? String(err.error_data.details) : ''
+        }));
+        results.push({
+          id: String(item.id),
+          status: String(item.status),
+          recipientLast4: item.recipient_id ? String(item.recipient_id).slice(-4) : '',
+          timestamp: item.timestamp ? String(item.timestamp) : '',
+          errors
+        });
+      }
+    }
+  }
+  return results;
+}
+
 module.exports = {
   extractIncomingMessages,
+  extractMessageStatuses,
   normalizeMxPhone10,
   safeEqualString,
   verifyMetaSignature,

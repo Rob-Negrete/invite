@@ -19,6 +19,7 @@ const {createGuestRecord} = require('./guests/create-guest-record');
 const {createInvertedOtpService} = require('./auth/inverted-otp-service');
 const {
   extractIncomingMessages,
+  extractMessageStatuses,
   verifyMetaSignature,
   verifyWebhookHandshake
 } = require('./auth/meta-webhook');
@@ -724,6 +725,15 @@ function createInvitationServer(options = {}) {
             sendJson(res, 400, {error: 'JSON inválido.'});
             return;
           }
+          const statuses = extractMessageStatuses(payload);
+          for (const item of statuses) {
+            const recipient = item.recipientLast4 ? `******${item.recipientLast4}` : 'unknown';
+            if (item.status === 'failed' || item.errors.length > 0) {
+              console.error(`[WhatsApp Webhook] status=${item.status} id=${item.id} recipient=${recipient} errors=${JSON.stringify(item.errors)}`);
+            } else {
+              console.log(`[WhatsApp Webhook] status=${item.status} id=${item.id} recipient=${recipient}`);
+            }
+          }
           const messages = extractIncomingMessages(payload);
           for (const msg of messages) {
             await invertedOtpService.handleIncomingMessage(msg);
@@ -749,14 +759,19 @@ function createInvitationServer(options = {}) {
         }
         if (req.method === 'POST') {
           const body = await readRequestJson(req);
+          const statuses = extractMessageStatuses(body);
+          for (const item of statuses) {
+            const recipient = item.recipientLast4 ? `******${item.recipientLast4}` : 'unknown';
+            if (item.status === 'failed' || item.errors.length > 0) {
+              console.error(`[WhatsApp Webhook] status=${item.status} id=${item.id} recipient=${recipient} errors=${JSON.stringify(item.errors)}`);
+            } else {
+              console.log(`[WhatsApp Webhook] status=${item.status} id=${item.id} recipient=${recipient}`);
+            }
+          }
           const entries = Array.isArray(body.entry) ? body.entry : [];
           for (const entry of entries) {
             const changes = Array.isArray(entry.changes) ? entry.changes : [];
             for (const change of changes) {
-              const statuses = Array.isArray(change?.value?.statuses) ? change.value.statuses : [];
-              for (const status of statuses) {
-                console.log(`[WhatsApp Webhook] status=${status.status} id=${status.id}`);
-              }
               const messages = Array.isArray(change?.value?.messages) ? change.value.messages : [];
               for (const msg of messages) {
                 console.log(`[WhatsApp Webhook] message type=${msg.type} id=${msg.id}`);
@@ -1206,11 +1221,16 @@ function createInvitationServer(options = {}) {
               envelopeToken = encryptEnvelopePayload({t: guest.token, n: guest.guest});
             }
             const sendResult = await sendInvitation(plainPhone, guest.guest, envelopeToken);
+            const messageId = sendResult?.messages?.[0]?.id || null;
+            if (messageId) {
+              console.log(`[WhatsApp Invitation] accepted id=${messageId}`);
+            }
             sent += 1;
             results.push({
               token,
               guest: guest.guest,
               status: 'sent',
+              ...(messageId ? {messageId} : {}),
               ...(sendResult?.mock ? {mock: true} : {})
             });
           } catch (error) {
