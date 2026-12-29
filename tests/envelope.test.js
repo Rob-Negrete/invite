@@ -188,3 +188,146 @@ test('POST /api/envelope enforces x-api-key when configured and rate limits by I
   server.close();
   await fs.rm(directory, { recursive: true, force: true });
 });
+
+test('Direct OTP end-to-end flow: request-otp, verify-otp, /api/invitation, and /api/rsvp', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'xv-direct-otp-e2e-'));
+  const dataFile = path.join(directory, 'data.json');
+  const rsvpFile = path.join(directory, 'rsvps.json');
+  const checkinEventsFile = path.join(directory, 'checkin-events.json');
+
+  const guestToken = 'guest-direct-e2e';
+  const displayName = 'Elena Ramírez';
+  const encryptedPhone = encryptPhone('+5215511223344');
+
+  await fs.writeFile(dataFile, JSON.stringify([
+    {
+      token: guestToken,
+      guest: displayName,
+      max_companions: 2,
+      relationship: 'FRIEND',
+      table: '3',
+      last4_phone: '3344',
+      type: 'SHARED',
+      encrypted_phone: encryptedPhone,
+      active_devices: 0,
+      token_version: 1
+    }
+  ]));
+  await fs.writeFile(rsvpFile, '{}');
+  await fs.writeFile(checkinEventsFile, '[]');
+
+  let sentOtp = '';
+  const server = createInvitationServer({
+    dataFile,
+    rsvpFile,
+    checkinEventsFile,
+    hostAccessCode: 'test-host-access-code',
+    sessionSecret: 'test-session-secret-at-least-32-chars-long',
+    sendOtp: async (_phone, otp) => {
+      sentOtp = otp;
+    }
+  });
+  await listen(server);
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const envelopeToken = encryptEnvelopePayload({ t: guestToken, n: displayName });
+
+  try {
+    const reqOtpRes = await fetch(`${baseUrl}/api/auth/request-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ envelopeToken })
+    });
+    assert.equal(reqOtpRes.status, 200);
+    const { challengeToken, maskedPhone } = await reqOtpRes.json();
+    assert.equal(maskedPhone, '******3344');
+    assert.match(sentOtp, /^\d{6}$/);
+
+    const verifyRes = await fetch(`${baseUrl}/api/auth/verify-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: sentOtp, challengeToken })
+    });
+    assert.equal(verifyRes.status, 200);
+    const verifyBody = await verifyRes.json();
+    assert.ok(verifyBody.sessionToken);
+    assert.deepEqual(verifyBody.guest, {
+      guest: displayName,
+      max_companions: 2,
+      type: 'SHARED'
+    });
+    assert.equal(verifyBody.confirmed, false);
+
+    const invitationRes = await fetch(`${baseUrl}/api/invitation`, {
+      headers: { Authorization: `Bearer ${verifyBody.sessionToken}` }
+    });
+    assert.equal(invitationRes.status, 200);
+    const invitationBody = await invitationRes.json();
+    assert.equal(invitationBody.guest.guest, displayName);
+    assert.equal(invitationBody.confirmed, false);
+
+    const rsvpRes = await fetch(`${baseUrl}/api/rsvp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${verifyBody.sessionToken}`
+      },
+      body: JSON.stringify({ attendance: 'Sí, asistiré', companions: 1 })
+    });
+    assert.equal(rsvpRes.status, 201);
+    const rsvpBody = await rsvpRes.json();
+    assert.equal(rsvpBody.ok, true);
+    assert.equal(rsvpBody.party_size, 2);
+  } finally {
+    server.close();
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('GET /api/auth/mode reflects configured OTP_MODE and rejects invalid values', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'xv-otp-mode-test-'));
+  const dataFile = path.join(directory, 'data.json');
+  const rsvpFile = path.join(directory, 'rsvps.json');
+  const checkinEventsFile = path.join(directory, 'checkin-events.json');
+  await fs.writeFile(dataFile, '[]');
+  await fs.writeFile(rsvpFile, '{}');
+  await fs.writeFile(checkinEventsFile, '[]');
+
+  assert.throws(() => createInvitationServer({
+    dataFile,
+    rsvpFile,
+    checkinEventsFile,
+    otpMode: 'invalid-mode',
+    sessionSecret: 'test-session-secret-at-least-32-chars-long'
+  }));
+
+  const defaultServer = createInvitationServer({
+    dataFile,
+    rsvpFile,
+    checkinEventsFile,
+    otpMode: '',
+    sessionSecret: 'test-session-secret-at-least-32-chars-long'
+  });
+  await listen(defaultServer);
+  const invertedServer = createInvitationServer({
+    dataFile,
+    rsvpFile,
+    checkinEventsFile,
+    otpMode: 'inverted',
+    sessionSecret: 'test-session-secret-at-least-32-chars-long'
+  });
+  await listen(invertedServer);
+
+  try {
+    const defaultRes = await fetch(`http://127.0.0.1:${defaultServer.address().port}/api/auth/mode`);
+    assert.equal(defaultRes.status, 200);
+    assert.deepEqual(await defaultRes.json(), { mode: null });
+
+    const invertedRes = await fetch(`http://127.0.0.1:${invertedServer.address().port}/api/auth/mode`);
+    assert.equal(invertedRes.status, 200);
+    assert.deepEqual(await invertedRes.json(), { mode: 'inverted' });
+  } finally {
+    defaultServer.close();
+    invertedServer.close();
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});

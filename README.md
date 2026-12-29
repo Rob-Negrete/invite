@@ -58,6 +58,8 @@ integration and production environment variables as described in
   - Protected with `x-api-key` (when configured) and IP rate limiting (max 15 req/min).
   - Decrypts `envelopeToken` in RAM without querying Google Sheets and returns `{ displayName }`.
   - Responds with `Cache-Control: no-store, no-cache, must-revalidate, private` and `Pragma: no-cache` headers.
+- **`GET /api/auth/mode`**:
+  - Returns `{ mode }` (`"direct"` or `"inverted"` when `OTP_MODE` is configured on the server, or `null` to use the build-time `data-otp-mode` default `"direct"`).
 - **`POST /api/auth/request-otp`**:
   - Receives `{ envelopeToken, turnstileToken }`.
   - Decrypts `envelopeToken` to extract `guestToken = payload.t`, validates guest status in Google Sheets, ensures `active_devices < 3`, sends OTP via WhatsApp, and returns `{ challengeToken, maskedPhone }`.

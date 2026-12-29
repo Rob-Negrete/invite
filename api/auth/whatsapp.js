@@ -6,14 +6,20 @@ function isDeployedEnvironment() {
     Boolean(process.env.GAS_RSVP_URL);
 }
 
+function isLocalMockEnabled() {
+  return process.env.WHATSAPP_MOCK === 'true' &&
+    !['production', 'preview'].includes(process.env.NODE_ENV) &&
+    !process.env.RENDER;
+}
+
 async function sendOtpWhatsApp(plainPhone, otp) {
   const token = process.env.WHATSAPP_ACCESS_TOKEN || process.env.WHATSAPP_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const templateName = process.env.WHATSAPP_TEMPLATE_NAME || 'otp_verification';
   const templateLang = process.env.WHATSAPP_TEMPLATE_LANG || 'es';
 
-  if (!token || !phoneNumberId) {
-    if (isDeployedEnvironment() && process.env.WHATSAPP_MOCK !== 'true') {
+  if (isLocalMockEnabled() || !token || !phoneNumberId) {
+    if (!isLocalMockEnabled() && isDeployedEnvironment()) {
       throw new Error('WHATSAPP_TOKEN y WHATSAPP_PHONE_NUMBER_ID son obligatorios en entornos desplegados.');
     }
     const masked = `******${String(plainPhone).slice(-4)}`;

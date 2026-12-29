@@ -171,10 +171,10 @@
     <h1 id="welcome-title" class="welcome-title">Mis quince años</h1>
     <p class="welcome-description">Acompáñame a celebrar esta noche inolvidable.</p>
     <button id="welcome-enter" class="welcome-enter" type="button">Abrir invitación <i data-lucide="arrow-right"></i></button>
-    <form id="pin-form" class="welcome-pin-form" data-turnstile-sitekey="" data-preview-key="" hidden>
+    <form id="pin-form" class="welcome-pin-form" data-turnstile-sitekey="" data-preview-key="" data-otp-mode="direct" hidden>
      <div id="otp-loading" class="spinner-row" role="status" hidden>
       <span class="spinner" aria-hidden="true"></span>
-      <span>Preparando acceso…</span>
+      <span id="otp-loading-text">Preparando acceso…</span>
      </div>
      <div id="pin-controls" hidden>
       <a id="whatsapp-otp-link" class="welcome-enter" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none" hidden>Enviar mensaje por WhatsApp <i data-lucide="message-circle"></i></a>
@@ -674,9 +674,23 @@
     }
 
     const envelopeGuestName = document.getElementById('envelope-guest-name');
+    const otpLoadingText = document.getElementById('otp-loading-text');
+    let otpMode = (authForm.dataset.otpMode || 'direct').trim().toLowerCase() === 'inverted'
+      ? 'inverted'
+      : 'direct';
+    const isInvertedOtp = () => otpMode === 'inverted';
+    const modePromise = fetch('/api/auth/mode', {headers: getApiHeaders()})
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && (data.mode === 'direct' || data.mode === 'inverted')) {
+          otpMode = data.mode;
+        }
+      })
+      .catch(() => {});
     let envelopeToken = '';
     let displayName = '';
     let challengeId = '';
+    let challengeToken = '';
 
     if (!hasValidSessionToken()) {
       envelopeToken = window.location.hash.slice(1).trim();
@@ -722,6 +736,7 @@
       otpHint.hidden = false;
       otpVerifyControls.hidden = true;
       authButton.hidden = true;
+      requestWhatsappBtn.textContent = 'Generar nuevo código';
       requestWhatsappBtn.hidden = true;
       verifyLoading.hidden = true;
       pinInput.value = '';
@@ -743,13 +758,63 @@
       setTimeout(() => pinInput.focus({preventScroll: true}), 50);
     });
 
+    function showDirectOtpStep(maskedPhone) {
+      whatsappOtpLink.hidden = true;
+      otpHint.hidden = true;
+      otpVerifyControls.hidden = false;
+      authButton.hidden = true;
+      requestWhatsappBtn.textContent = 'Reenviar código';
+      requestWhatsappBtn.hidden = false;
+      verifyLoading.hidden = true;
+      pinInput.value = '';
+      pinInput.disabled = false;
+      pinInput.required = true;
+      authButton.disabled = false;
+      if (otpLabel) {
+        otpLabel.textContent = maskedPhone
+          ? `Escribe el código enviado a ${maskedPhone}`
+          : 'Escribe el código de 6 dígitos';
+      }
+      setTimeout(() => pinInput.focus({preventScroll: true}), 50);
+    }
+
     async function requestOtp() {
-      const response = await fetch('/api/otp/session', {
+      if (isInvertedOtp()) {
+        const response = await fetch('/api/otp/session', {
+          method: 'POST',
+          headers: getApiHeaders({'Content-Type': 'application/json'}),
+          body: JSON.stringify({
+            turnstileToken,
+            token: new URLSearchParams(window.location.search).get('token') || undefined
+          })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (response.status === 403 && turnstileSiteKey) {
+          const error = new Error(result.error || turnstileError);
+          error.needsTurnstile = true;
+          throw error;
+        }
+        if (!response.ok) {
+          throw new Error(result.error || 'No se pudo iniciar la verificación por WhatsApp.');
+        }
+        challengeId = result.challengeId;
+        if (whatsappOtpLink && result.whatsappUrl) {
+          whatsappOtpLink.href = result.whatsappUrl;
+        }
+        if (otpLabel) {
+          otpLabel.textContent = `Escribe el código de 6 dígitos`;
+        }
+        pinControls.hidden = false;
+        resetToWhatsappStep();
+        return result;
+      }
+
+      const response = await fetch('/api/auth/request-otp', {
         method: 'POST',
         headers: getApiHeaders({'Content-Type': 'application/json'}),
         body: JSON.stringify({
-          turnstileToken,
-          token: new URLSearchParams(window.location.search).get('token') || undefined
+          envelopeToken,
+          turnstileToken
         })
       });
       const result = await response.json().catch(() => ({}));
@@ -759,22 +824,22 @@
         throw error;
       }
       if (!response.ok) {
-        throw new Error(result.error || 'No se pudo iniciar la verificación por WhatsApp.');
+        throw new Error(result.error || 'No se pudo enviar el código por WhatsApp.');
       }
-      challengeId = result.challengeId;
-      if (whatsappOtpLink && result.whatsappUrl) {
-        whatsappOtpLink.href = result.whatsappUrl;
-      }
-      if (otpLabel) {
-        otpLabel.textContent = `Escribe el código de 6 dígitos`;
-      }
+      challengeToken = result.challengeToken || '';
       pinControls.hidden = false;
-      resetToWhatsappStep();
+      showDirectOtpStep(result.maskedPhone || '');
       return result;
     }
 
     async function startOtpFlow(allowTurnstileFallback = true) {
       authStatus.textContent = '';
+      if (otpLoadingText) {
+        otpLoadingText.textContent = isInvertedOtp()
+          ? 'Preparando acceso…'
+          : 'Enviando código por WhatsApp…';
+      }
+      const hadActiveChallenge = isInvertedOtp() ? Boolean(challengeId) : Boolean(challengeToken);
       pinControls.hidden = true;
       otpLoading.hidden = false;
       try {
@@ -785,6 +850,9 @@
           otpLoading.hidden = true;
           loadTurnstile();
           return;
+        }
+        if (hadActiveChallenge) {
+          pinControls.hidden = false;
         }
         authStatus.textContent = error.message || 'Error al solicitar el código.';
       } finally {
@@ -806,26 +874,47 @@
     pinInput.addEventListener('input', () => {
       const digits = pinInput.value.replace(/\D/g, '').slice(0, 6);
       pinInput.value = digits;
-      if (digits.length === 6 && challengeId && !authenticating) {
+      const hasChallenge = isInvertedOtp() ? Boolean(challengeId) : Boolean(challengeToken);
+      if (digits.length === 6 && hasChallenge && !authenticating) {
         authForm.requestSubmit();
       }
     });
 
     async function authenticate(code) {
-      if (!challengeId) {
-        throw new Error('Primero abre WhatsApp para obtener tu código.');
-      }
       const otp = String(code || '').replace(/\D/g, '').trim();
-      const response = await fetch('/api/otp/verify', {
+      if (isInvertedOtp()) {
+        if (!challengeId) {
+          throw new Error('Primero abre WhatsApp para obtener tu código.');
+        }
+        const response = await fetch('/api/otp/verify', {
+          method: 'POST',
+          headers: getApiHeaders({'Content-Type': 'application/json'}),
+          body: JSON.stringify({challengeId, otp})
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || authError);
+        }
+        const sessionToken = result.accessToken || result.sessionToken;
+        if (sessionToken) {
+          saveSessionToken(sessionToken);
+        }
+        return result;
+      }
+
+      if (!challengeToken) {
+        throw new Error('Primero solicita tu código de acceso.');
+      }
+      const response = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: getApiHeaders({'Content-Type': 'application/json'}),
-        body: JSON.stringify({challengeId, otp})
+        body: JSON.stringify({code: otp, challengeToken})
       });
       const result = await response.json();
       if (!response.ok) {
         throw new Error(result.error || authError);
       }
-      const sessionToken = result.accessToken || result.sessionToken;
+      const sessionToken = result.sessionToken || result.accessToken;
       if (sessionToken) {
         saveSessionToken(sessionToken);
       }
@@ -931,7 +1020,8 @@
       }
       welcomeButton.hidden = true;
       authForm.hidden = false;
-      if (!envelopeToken) {
+      await modePromise;
+      if (!isInvertedOtp() && !envelopeToken) {
         authStatus.textContent = 'Este enlace no incluye un sobre de invitación válido.';
         return;
       }

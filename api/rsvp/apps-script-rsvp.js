@@ -22,7 +22,7 @@ function createAppsScriptRsvpStore({url, secret}) {
     throw new Error('GAS_RSVP_URL must use HTTPS.');
   }
 
-  async function request(action, payload) {
+  async function request(action, payload, {allowErrors = []} = {}) {
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -40,7 +40,13 @@ function createAppsScriptRsvpStore({url, secret}) {
     } catch {
       throw new Error('Apps Script RSVP endpoint returned invalid JSON.');
     }
-    if (!result || typeof result !== 'object' || result.ok !== true) {
+    if (!result || typeof result !== 'object') {
+      throw new Error('Apps Script RSVP endpoint rejected the request.');
+    }
+    if (result.ok !== true) {
+      if (allowErrors.includes(result.error)) {
+        return result;
+      }
       throw new Error('Apps Script RSVP endpoint rejected the request.');
     }
     return result;
@@ -69,10 +75,11 @@ function createAppsScriptRsvpStore({url, secret}) {
     },
 
     async incrementActiveDevices(token, tokenVersion) {
-      const result = await request('increment_active_devices', {
-        token,
-        token_version: tokenVersion
-      });
+      const result = await request(
+        'increment_active_devices',
+        {token, token_version: tokenVersion},
+        {allowErrors: ['invalid_token', 'token_version_mismatch', 'max_devices_reached', 'guest_not_found']}
+      );
       return result;
     },
 
