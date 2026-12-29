@@ -133,6 +133,7 @@ jobs:
         env:
           API_ORIGIN: ${{ vars.API_ORIGIN_PREVIEW }}
           TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY_PREVIEW }}
+          OTP_MODE: ${{ vars.OTP_MODE || 'direct' }}
         run: |
           : "${TURNSTILE_SITE_KEY:?Set the TURNSTILE_SITE_KEY_PREVIEW repository variable}"
           node -e 'const url = new URL(process.env.API_ORIGIN); if (url.protocol !== "https:" || url.origin !== process.env.API_ORIGIN || !url.hostname.endsWith(".onrender.com")) throw new Error("Set API_ORIGIN_PREVIEW to the HTTPS Render origin");'
@@ -155,6 +156,7 @@ jobs:
         env:
           API_ORIGIN: ${{ vars.API_ORIGIN }}
           TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          OTP_MODE: ${{ vars.OTP_MODE || 'direct' }}
         run: |
           : "${TURNSTILE_SITE_KEY:?Set the TURNSTILE_SITE_KEY repository variable}"
           node -e 'const url = new URL(process.env.API_ORIGIN); if (url.protocol !== "https:" || url.origin !== process.env.API_ORIGIN || !url.hostname.endsWith(".onrender.com")) throw new Error("Set API_ORIGIN to the HTTPS Render origin");'

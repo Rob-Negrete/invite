@@ -433,10 +433,15 @@ function createInvitationServer(options = {}) {
   let currentGuests = [...(options.guests ?? JSON.parse(fs.readFileSync(dataFile, 'utf8')))];
   const authService = createAuthService(currentGuests, sessionSecret);
   const jwtSecret = process.env.JWT_SECRET || sessionSecret;
+  const rawOtpMode = options.otpMode ?? process.env.OTP_MODE ?? '';
+  const configuredOtpMode = typeof rawOtpMode === 'string' ? rawOtpMode.trim().toLowerCase() : '';
+  if (configuredOtpMode && configuredOtpMode !== 'direct' && configuredOtpMode !== 'inverted') {
+    throw new Error('OTP_MODE must be "direct" or "inverted".');
+  }
 
   async function incrementActiveDevices(token, tokenVersion) {
-    if (appsScript) {
-      const result = await appsScript.incrementActiveDevices(token, tokenVersion);
+    if (appsScriptRsvpStore) {
+      const result = await appsScriptRsvpStore.incrementActiveDevices(token, tokenVersion);
       if (!result.ok) {
         return {
           ok: false,
@@ -468,10 +473,11 @@ function createInvitationServer(options = {}) {
   const otpService = createOtpService({
     authService,
     jwtSecret,
-    incrementActiveDevices
+    incrementActiveDevices,
+    ...(options.sendOtp ? {sendOtp: options.sendOtp} : {})
   });
   const invertedOtpService = createInvertedOtpService({
-    guests: currentGuests,
+    getGuests: () => currentGuests,
     jwtSecret
   });
   let rsvpWrites = Promise.resolve();
@@ -892,6 +898,11 @@ function createInvitationServer(options = {}) {
           confirmed,
           ...(checkinQr ? {checkin_qr: checkinQr, party_size: rsvp.companions + 1} : {})
         });
+        return;
+      }
+
+      if (url.pathname === '/api/auth/mode' && req.method === 'GET') {
+        sendJson(res, 200, {mode: configuredOtpMode || null});
         return;
       }
 

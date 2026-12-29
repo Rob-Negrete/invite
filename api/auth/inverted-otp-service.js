@@ -13,14 +13,15 @@ function sha256Hex(value) {
 }
 
 function createInvertedOtpService({
-  guests,
+  guests = [],
+  getGuests = () => guests,
   jwtSecret,
   displayPhone = process.env.WHATSAPP_DISPLAY_PHONE || '',
   challengeStore = createChallengeStore(),
   sendText = sendTextWhatsApp
 }) {
   function findGuestByPhone10(phone10) {
-    for (const guest of guests) {
+    for (const guest of getGuests()) {
       if (!guest.encrypted_phone) continue;
       try {
         const plain = decryptPhone(guest.encrypted_phone);
@@ -42,7 +43,8 @@ function createInvertedOtpService({
       const whatsappUrl = `https://wa.me/${cleanDisplay}?text=${text}`;
 
       if (process.env.WHATSAPP_MOCK === 'true' && process.env.NODE_ENV !== 'production') {
-        const guest = (guestTokenHint && guests.find((g) => g.token === guestTokenHint)) || guests[0];
+        const currentGuests = getGuests();
+        const guest = (guestTokenHint && currentGuests.find((g) => g.token === guestTokenHint)) || currentGuests[0];
         if (guest) {
           const mockOtp = '123456';
           challengeStore.update(challenge.challengeId, {
@@ -134,7 +136,7 @@ function createInvertedOtpService({
         return {ok: false, status: 401, error: 'Código incorrecto.'};
       }
 
-      const guest = guests.find((g) => g.token === challenge.guestToken);
+      const guest = getGuests().find((g) => g.token === challenge.guestToken);
       challengeStore.delete(normalizedId);
 
       if (!guest) {
