@@ -62,5 +62,9 @@ resource "cloudflare_ruleset" "waf_skip_whatsapp_media" {
     expression  = "(http.host eq \"${var.domain_name}\" and http.request.uri.path eq \"/assets/images/envelope-preview.jpg\")"
     description = "Skip WAF/challenges for Meta WhatsApp crawler fetching envelope preview image"
     enabled     = true
+
+    logging {
+      enabled = true
+    }
   }
 }
